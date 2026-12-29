@@ -68,6 +68,10 @@ public:
     uint16_t ReadPalette(uint32_t address) const {
         return s.palette[s.paletteBank][(address >> 1) & 0xFFF];
     }
+    // The palette changed some other way than WritePalette (a reset, a state put back)
+    void PaletteChanged() {
+        m_rgbStale = true;
+    }
     void WritePalette(uint32_t address, uint16_t value, uint16_t mask, int pixel);
 
     // ---- a line ----
@@ -104,6 +108,9 @@ private:
     std::vector<uint32_t> m_stamp;
     uint32_t m_paletteStamp[2][0x1000] = {};
     uint32_t m_lineStamp = 1;
+    // (the palette as the screen's colours, not darkened: each worked out when written; not state)
+    uint32_t m_rgb[2][0x1000] = {};
+    bool m_rgbStale = true;
     uint16_t m_ownerBuffer[2][512] = {}; // (spriteOwners kept: the sprite each pixel of the line buffers is from; not state)
     // (a long write is two word writes: the first's time put right when the second comes, as the bus has them)
     int m_lastRegister = -1, m_lastPixel = 0, m_lastWrite = -1, m_lastLine = -1;

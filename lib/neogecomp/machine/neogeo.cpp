@@ -43,6 +43,7 @@ void NeoGeo::Reset() {
     video.fixBytes = static_cast<uint32_t>(fix.size());
     video.boardFix = boardFix.size() >= 0x20000 ? boardFix.data() : nullptr;
     std::memset(&video.s, 0, sizeof video.s);
+    video.PaletteChanged();
     video.s.useBoardFix = aes ? 0 : 1;
     // (the board holds the 68000 in reset for its first 8 frames, its video running: the auto-animation timer 8 on
     // when the game's first frame begins, as the board sim has it)
@@ -228,12 +229,21 @@ uint8_t NeoGeo::Read8(uint32_t address) {
     return ReadByte(a);
 }
 
+// (work RAM and the program's first MB past its vectors straight away: nearly every read)
 uint16_t NeoGeo::Read16(uint32_t address) {
+    const uint32_t a = address & 0xFFFFFE;
+    if (a - 0x80 < cpu.romSize - 0x80 && cpu.romSize > 0x80) {
+        return static_cast<uint16_t>(cpu.rom[a] << 8 | cpu.rom[a + 1]);
+    }
+    if ((a >> 20) == 1) {
+        const uint8_t *p = ram.data() + (a & 0xFFFF);
+        return static_cast<uint16_t>(p[0] << 8 | p[1]);
+    }
     return ReadWord(address);
 }
 
 uint16_t NeoGeo::Fetch16(uint32_t address) {
-    return ReadWord(address);
+    return Read16(address);
 }
 
 // ---- writes ----
@@ -485,7 +495,8 @@ void NeoGeo::RunLine(int line) {
     video.LineEnd(line, m_picture.data(), !noPicture);
     // Slowdown detection: sample the 68000 at the end of line 238 and compare at the end of line 239 (just before
     // VBlank at line 240). If the game finished on time, it is either STOPped or spinning in its VBlank wait loop
-    // (PC within a small loop, address registers unchanged, at most one data register changed).
+    // (PC within a small loop: Metal Slug X's is 0xA0 bytes; address registers unchanged, at most one data register
+    // changed).
     if (line == NeoVideo::kBlankLine - 2) {
         m_preBlankPc = cpu.pc;
         std::memcpy(m_preBlankD, cpu.d, sizeof m_preBlankD);
@@ -502,7 +513,7 @@ void NeoGeo::RunLine(int line) {
                     dDiff++;
                 }
             }
-            frameLate = !(pcDiff <= 32 && aSame && dDiff <= 1);
+            frameLate = !(pcDiff <= 0xC0 && aSame && dDiff <= 1);
         }
     }
 }

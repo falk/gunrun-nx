@@ -9,6 +9,7 @@
 #include "../runtime/state.h"
 
 #include <algorithm>
+#include <array>
 
 namespace neogecomp {
 
@@ -89,7 +90,39 @@ namespace {
         return t;
     }
 
-    inline int SpritePixel(const uint8_t *tile, int x, int y) {
+    // A bit plane's byte spread out to eight bytes, bit s to byte s
+    constexpr auto kSpread = [] {
+        std::array<uint64_t, 256> t{};
+        for (int v = 0; v < 256; v++) {
+            for (int s = 0; s < 8; s++) {
+                t[static_cast<size_t>(v)] |= static_cast<uint64_t>((v >> s) & 1) << (8 * s);
+            }
+        }
+        return t;
+    }();
+    // Row y of a tile as its 16 colour numbers, left to right (SpritePixel's, all at once). False: nothing on it
+    inline bool SpriteRow(const uint8_t *tile, int y, bool flip, uint8_t out[16]) {
+        const uint8_t *right = tile + (y >= 8 ? 32 : 0) + (y & 7) * 4, *left = right + 64;
+        uint32_t l, r;
+        std::memcpy(&l, left, 4);
+        std::memcpy(&r, right, 4);
+        if (!(l | r)) {
+            return false;
+        }
+        const auto half = [](const uint8_t *p) {
+            return kSpread[p[0]] << kPlanes[0] | kSpread[p[1]] << kPlanes[1] | kSpread[p[2]] << kPlanes[2] | kSpread[p[3]] << kPlanes[3];
+        };
+        uint64_t a = half(left), b = half(right);
+        if (flip) {
+            const uint64_t t = __builtin_bswap64(a);
+            a = __builtin_bswap64(b);
+            b = t;
+        }
+        std::memcpy(out, &a, 8);
+        std::memcpy(out + 8, &b, 8);
+        return true;
+    }
+    [[maybe_unused]] inline int SpritePixel(const uint8_t *tile, int x, int y) {
         const int block = (x < 8 ? 2 : 0) + (y >= 8 ? 1 : 0);
         const uint8_t *p = tile + block * 32 + (y & 7) * 4;
         const int s = x & 7;
@@ -211,11 +244,12 @@ void NeoVideo::WritePalette(uint32_t address, uint16_t value, uint16_t mask, int
     }
     uint16_t &p = s.palette[bank][index];
     p = static_cast<uint16_t>((p & ~mask) | (value & mask));
+    m_rgb[bank][index] = T().colour[p];
 }
 
 uint16_t NeoVideo::VramAt(uint16_t address, int pixel) const {
     uint16_t v = s.vram[address];
-    if (m_stamp[address] != m_lineStamp) {
+    if (m_writes.empty() || m_stamp[address] != m_lineStamp) {
         return v;
     }
     for (size_t i = m_writes.size(); i-- > 0;) {
@@ -271,6 +305,21 @@ void NeoVideo::LineBegin() {
 void NeoVideo::FindSprites(int line) {
     uint16_t *list = s.active[line & 3];
     int count = 0, y = 0, rows = 0, t5 = 5; // (t5: the time in fifths of a pixel)
+    if (m_writes.empty()) { // (nothing written this line: when each entry is read makes no difference)
+        const uint16_t *scb3 = &s.vram[0x8200];
+        bool on = false;
+        for (int n = 1; n < kMaxSprites && count < kMaxPerLine; n++) {
+            const unsigned v = scb3[n];
+            if (!(v & 0x40)) {
+                const unsigned tall = v & 0x3F;
+                on = tall && (tall > 0x20 || ((static_cast<unsigned>(line) - 0x200 + (v >> 7)) & 0x1FF) < tall * 16);
+            }
+            list[count] = static_cast<uint16_t>(n);
+            count += on;
+        }
+        list[count] = 0;
+        return;
+    }
     for (int n = 1; n < kMaxSprites && count < kMaxPerLine; n++) {
         const uint16_t scb3 = VramAt(static_cast<uint16_t>(0x8200 + n), t5 / 5);
         if (!(scb3 & 0x40)) {
@@ -371,12 +420,24 @@ void NeoVideo::DrawSprites(int line) {
         }
         const uint16_t base = static_cast<uint16_t>((attr >> 8) << 4);
         const bool flip = attr & 1;
+        uint8_t px[16];
+        if (!SpriteRow(data, pixelRow, flip, px)) {
+            continue;
+        }
+        if (zoomXv == 15 && x <= 512 - 16 && !monitor && !owners) { // (full width, not over the buffer's end)
+            uint16_t *at = buffer + x;
+            const uint16_t set = static_cast<uint16_t>(base | 0x8000);
+            for (int i = 0; i < 16; i++) {
+                at[i] = px[i] ? static_cast<uint16_t>(set | px[i]) : at[i];
+            }
+            continue;
+        }
         int ox = x;
         for (int i = 0; i < 16; i++) {
             if (!t.zoomX[zoomXv][i]) {
                 continue;
             }
-            const int c = SpritePixel(data, flip ? 15 - i : i, pixelRow);
+            const int c = px[i];
             if (c) {
                 if(monitor)monitor->dot(tracked,ox,static_cast<uint16_t>(base|c));
                 buffer[ox & 0x1FF] = static_cast<uint16_t>((base | c) | 0x8000);
@@ -420,10 +481,16 @@ void NeoVideo::ShowLine(int line, uint32_t *out) {
         }
     }
     // (the scene export's layers: each pixel's palette entry by layer, 0 where the layer has nothing)
-    uint16_t spriteIdx[kWidth], fixIdx[kWidth] = {};
+    const bool scene = sceneSprites.size() == static_cast<size_t>(kWidth) * kHeight;
+    uint16_t spriteIdx[kWidth], fixIdx[kWidth];
     for (int i = 0; i < kWidth; i++) {
-        spriteIdx[i] = buffer[i] ? (buffer[i] & 0xFFF) : 0;
         pix[i] = buffer[i] ? (buffer[i] & 0xFFF) : 0xFFF;
+    }
+    if (scene) {
+        std::memset(fixIdx, 0, sizeof fixIdx);
+        for (int i = 0; i < kWidth; i++) {
+            spriteIdx[i] = buffer[i] ? (buffer[i] & 0xFFF) : 0;
+        }
     }
     const uint8_t *board = s.useBoardFix ? boardFix : nullptr;
     if (board || fix) {
@@ -459,11 +526,16 @@ void NeoVideo::ShowLine(int line, uint32_t *out) {
             }
             const uint8_t *tile = board ? &board[((e & 0xFFF) * 32) & 0x1FFFF] : &fix[(code * 32) & fixMask];
             const uint16_t base = static_cast<uint16_t>((e >> 12) << 4);
+            if (!((half & 1) ? tile[py] | tile[8 + py] : tile[0x10 + py] | tile[0x18 + py])) {
+                continue; // (nothing in these four pixels)
+            }
             for (int k = (half & 1) * 4; k < (half & 1) * 4 + 4; k++) {
                 const int c = FixPixel(tile, k, py);
                 if (c) {
                     pix[col * 8 + k] = static_cast<uint16_t>(base | c);
-                    fixIdx[col * 8 + k] = static_cast<uint16_t>(base | c);
+                    if (scene) {
+                        fixIdx[col * 8 + k] = static_cast<uint16_t>(base | c);
+                    }
                 }
             }
         }
@@ -473,14 +545,27 @@ void NeoVideo::ShowLine(int line, uint32_t *out) {
         for (int x = 0; x < kWidth; x++) {
             out[x] = colours[PaletteAt(s.paletteBank, pix[x], 14 + x)];
         }
-    } else {
+    } else if (s.shadow) {
         for (int x = 0; x < kWidth; x++) {
             out[x] = colours[pal[pix[x]]];
+        }
+    } else {
+        if (m_rgbStale) {
+            m_rgbStale = false;
+            for (int bank = 0; bank < 2; bank++) {
+                for (int i = 0; i < 0x1000; i++) {
+                    m_rgb[bank][i] = t.colour[s.palette[bank][i]];
+                }
+            }
+        }
+        const uint32_t *rgb = m_rgb[s.paletteBank];
+        for (int x = 0; x < kWidth; x++) {
+            out[x] = rgb[pix[x]];
         }
     }
     // The layers by themselves (alpha 0xFF where the layer has a pixel), and the backdrop's colour
     const int row = line - kFirstLine;
-    if (row >= 0 && row < kHeight && sceneSprites.size() == static_cast<size_t>(kWidth) * kHeight) {
+    if (scene && row >= 0 && row < kHeight) {
         const bool late = !m_paletteWrites.empty();
         const auto colourOf = [&](int idx, int x) { return (late ? colours[PaletteAt(s.paletteBank, idx, 14 + x)] : colours[pal[idx]]) | 0xFF000000u; };
         for (int x = 0; x < kWidth; x++) {
@@ -523,6 +608,7 @@ void NeoVideo::FrameEnd() {
 void NeoVideo::Serialize(Archive &ar) {
     ar.Pod(s);
     if (!ar.Saving()) {
+        m_rgbStale = true;
         m_writes.clear();
         m_paletteWrites.clear();
         m_lineStamp++;

@@ -18,6 +18,7 @@ shaders, training tools and Score attack.</b></p>
   <a href="https://youtu.be/s2hAoyg3i1Y">Trailer</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="#system-requirements">Requirements</a> ·
+  <a href="switch/README.md">Nintendo Switch</a> ·
   <a href="#the-games">Games</a> ·
   <a href="#widescreen">Widescreen</a> ·
   <a href="#controls">Controls</a> ·
@@ -518,6 +519,20 @@ The game never sees that picture. Its logic, timing and difficulty stay as they 
 
 Missing something? Suggest it in [Issues](../../issues).
 
+## Nintendo Switch
+
+This version also runs Metal Slug 1, 2, 2 Turbo, X, 3, 4 and 5 on a Switch with homebrew, at a steady 60 fps and with
+nearly all of the arcade board's slowdown gone. There is no download, because the program holds code made from the
+games. You build it from your own ROM sets, with git and Docker:
+
+```bash
+git clone --recursive https://github.com/falk/gunrun-nx.git
+cd gunrun-nx
+docker/build.sh /path/to/roms        # makes out/gunrun.nro
+```
+
+[switch/README.md](switch/README.md) has the rest: installing, controls, options and building without Docker.
+
 ## Repository layout
 
 | Path | Contents |
@@ -528,6 +543,7 @@ Missing something? Suggest it in [Issues](../../issues).
 | `msxx/` | our part of Metal Slug XX, and our changes to ReXGlue |
 | `shared/` | what the games share: menu, shaders, recording, training, wide picture |
 | `launcher/` | the launcher, and `slug-go`, which starts the games |
+| `switch/`, `docker/` | the Nintendo Switch version, and building it with Docker |
 | `lib/` | other people's code, with our changes in it |
 | `ready/`, `tools/`, `tests/` | building and checking |
 | `docs/` | building instructions |
@@ -666,6 +682,8 @@ GunRun stands on other people's work:
   how the machines work
 - [Musashi](https://github.com/kstenerud/Musashi), [z80](https://github.com/superzazu/z80) and
   [ymfm](https://github.com/aaronsgiles/ymfm): the processors and the sound chip
+- [Arisa](https://github.com/xlanor/arisa) by xlanor, [libnx](https://github.com/switchbrew/libnx) and
+  [deko3d](https://github.com/devkitPro/deko3d): the base of the Switch version
 - [librashader](https://github.com/SnowflakePowered/librashader) and RetroArch's
   [slang-shaders](https://github.com/libretro/slang-shaders)
 - [SDL](https://www.libsdl.org), [Dear ImGui](https://github.com/ocornut/imgui), [Inter](https://rsms.me/inter/),

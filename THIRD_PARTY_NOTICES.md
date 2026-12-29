@@ -236,6 +236,15 @@ RenderDoc's header (MIT License), CLI11, snappy and xxHash (BSD licences), utfcp
 License): `licenses/metal-slug-xx.txt`. The texts for FFmpeg and libmspack are `licenses/FFmpeg-LGPL-2.1.txt` and
 `licenses/libmspack-LGPL-2.1.txt`. On Linux it also has Vulkan parts: `licenses/linux/metal-slug-xx.md`.
 
+## The Nintendo Switch version
+
+- **[Arisa](https://github.com/xlanor/arisa)** (Apache License 2.0), the menus' library, unchanged: a git submodule in
+  `switch/third_party/arisa`, with its licence and those of the code in its own `third_party/`.
+- **xBR** (MIT License): `switch/shaders/picture_smooth.frag` is written after Hyllian's xbr-lv2. Copyright (C) 2011-2015
+  Hyllian. The permission is the MIT text under "Neo Geo Launcher" above.
+- **Inter** (SIL Open Font License 1.1): the menus' font, from `lib/inter`.
+- A build also contains devkitPro's libnx (ISC License), deko3d and zlib (zlib License), and GCC's runtime.
+
 ## The compiler's libraries
 
 `libc++.dll` and `libunwind.dll` are LLVM's (Apache License 2.0 with LLVM exceptions), and the Windows programs have

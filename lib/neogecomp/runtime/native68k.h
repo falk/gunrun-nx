@@ -41,6 +41,11 @@ struct NativeCode {
 // an empty set when there is none: runtime/no_blocks68k.cpp, runtime/no_bios68k.cpp)
 extern const NativeCode kNativeCode;
 extern const NativeCode kNativeCode_bios;
+#ifdef NEOGECOMP_MANY_GAMES
+// (a program that holds several games: the translated code of each; the one made from the program loaded is used)
+extern const NativeCode *const kNativeCodes[];
+extern const size_t kNativeCodeCount;
+#endif
 bool HasNativeCode();
 
 // A hook: the game's sources' own code at a place in the program (where a block starts). True: it has done the

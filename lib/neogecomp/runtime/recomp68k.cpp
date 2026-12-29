@@ -50,8 +50,20 @@ namespace {
             return pc - base < limit - base && !(pc & 1);
         }
     };
+    const NativeCode kNoCode = {nullptr, 0, nullptr, 0, nullptr, 0, 0, 0, 0};
+#ifndef NEOGECOMP_MANY_GAMES
+    const NativeCode *const kNativeCodes[] = {&kNativeCode};
+    constexpr size_t kNativeCodeCount = 1;
+#endif
     struct Tables {
-        Image image[2] = {Image(kNativeCode), Image(kNativeCode_bios)};
+        const NativeCode *code = nullptr; // (image[0]'s)
+        Image image[2] = {Image(kNoCode), Image(kNativeCode_bios)};
+        void Select(const NativeCode &chosen) {
+            if (code != &chosen) {
+                code = &chosen;
+                image[0] = Image(chosen);
+            }
+        }
         // (`on`: M68K::nativeImages, the images whose program is loaded)
         NativeFn At(uint32_t pc, uint32_t on) const {
             for (int n = 0; n < 2; n++) {
@@ -72,9 +84,9 @@ namespace {
             return false;
         }
     };
+    Tables g_tables;
     const Tables &GetTables() {
-        static const Tables tables;
-        return tables;
+        return g_tables;
     }
 
     struct Hook {
@@ -91,8 +103,9 @@ namespace {
         g_hooksChecked = true;
         for (const Hook &hook : g_hooks) {
             bool known = false;
-            for (size_t n = 0; n < kNativeCode.hookCount; n++) {
-                known = known || kNativeCode.hooks[n] == hook.address;
+            const NativeCode &code = g_tables.code ? *g_tables.code : kNoCode;
+            for (size_t n = 0; n < code.hookCount; n++) {
+                known = known || code.hooks[n] == hook.address;
             }
             if (!known && GetTables().At(hook.address, 1)) {
                 fprintf(stderr, "the hook %s at %06X was added after the game's code was translated: translate again\n", hook.name, hook.address);
@@ -175,7 +188,12 @@ void M68K::CallGuest(uint32_t address) {
 }
 
 bool HasNativeCode() {
-    return kNativeCode.entryCount != 0 || kNativeCode_bios.entryCount != 0;
+    for (size_t n = 0; n < kNativeCodeCount; n++) {
+        if (kNativeCodes[n]->entryCount != 0) {
+            return true;
+        }
+    }
+    return kNativeCode_bios.entryCount != 0;
 }
 
 void M68K::UseNativeCode(const uint8_t *program, size_t programSize, const uint8_t *bios, size_t biosSize, uint32_t biosAt) {
@@ -183,7 +201,14 @@ void M68K::UseNativeCode(const uint8_t *program, size_t programSize, const uint8
     auto matches = [](const NativeCode &code, const uint8_t *bytes, size_t size) {
         return code.entryCount != 0 && (code.size == 0 || (bytes && code.size <= size && crc32(0, bytes, code.size) == code.crc));
     };
-    nativeImages = (matches(kNativeCode, program, programSize) ? 1u : 0u) | (matches(kNativeCode_bios, bios, biosSize) ? 2u : 0u);
+    nativeImages = matches(kNativeCode_bios, bios, biosSize) ? 2u : 0u;
+    for (size_t n = 0; n < kNativeCodeCount; n++) {
+        if (matches(*kNativeCodes[n], program, programSize)) {
+            g_tables.Select(*kNativeCodes[n]);
+            nativeImages |= 1u;
+            break;
+        }
+    }
     biosBase = biosAt;
     biosBytes = static_cast<uint32_t>(biosSize);
 }
