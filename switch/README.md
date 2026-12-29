@@ -38,7 +38,7 @@ changed. `docker/build.sh` without a folder uses the games translated before.
 
 | Setting | |
 |---|---|
-| `GUNRUN_OUT=/some/dir` | puts everything there instead of in `out/`. It needs about 2 GB |
+| `GUNRUN_OUT=/some/dir` | puts everything there instead of in `out/`. All seven games need about 13 GB there |
 | `JOBS=4` | uses four processors instead of all of them. Lower it if memory runs out |
 
 ### With devkitPro
@@ -94,10 +94,15 @@ Without any ROMs, a built-in Neo Geo hardware test can be started instead.
   game pixel the same whole number of screen pixels (3x at 720p, 4x at 1080p).
 - **Look:** *Sharp* pixels, *Smooth* edges (after xBR), or *CRT* with scanlines.
 - **Slowdown in busy scenes:** *As the arcade* keeps the board's own slowdown. *None* (the default)
-  runs its 68000 at five times its speed and *Less* at twice, so the games drop few or none of their own frames.
+  runs its 68000 at five times its speed and *Less* at twice. With *None* nearly all of it is gone: Metal Slug 2 and
+  2 Turbo still slow down in about 4 of 100 frames of the test below.
 - **Free play:** Start begins a game without coins. Off, the pause menu has *Insert coin*.
 - **Start at the title screen:** skips the BIOS's start.
 - **Home console version:** starts the games as the AES does. Applies the next time a game is started.
+- **Volume** and **Show frame rate** do what they say.
+
+The pause menu can also save, load, restart the game and choose another one. Each game has one save. Saves are in
+`/switch/gunrun/saves/` on the SD card.
 
 ## Testing
 
@@ -115,17 +120,17 @@ picture_size=0         0 pixel perfect, 1 4:3, 2 widescreen
 A game passes only with no missed refresh, no dropped picture and no gap in the sound. `[AUTOTEST] result` lines in
 `/switch/gunrun/gunrun.log` have the numbers.
 
-Measured on a Switch Lite with the default options (no board slowdown, widescreen), 2700 frames of shooting in each game.
-A frame has 16.67 ms:
+Measured on a Switch Lite with the default options (slowdown *None*, widescreen): 2700 frames of shooting in the early
+part of each game, not every level. A frame has 16.67 ms:
 
 | Game | fps | Missed | Work per frame, average | 99 of 100 under | Longest |
 |---|---|---|---|---|---|
 | Metal Slug | 60.00 | 0 | 6.7 ms | 7.3 ms | 7.6 ms |
-| Metal Slug 2 | 60.00 | 0 | 7.6 ms | 9.3 ms | 10.3 ms |
-| Metal Slug 2 Turbo | 60.00 | 0 | 7.8 ms | 9.5 ms | 10.4 ms |
-| Metal Slug X | 60.00 | 0 | 8.7 ms | 9.3 ms | 9.6 ms |
-| Metal Slug 3 | 60.00 | 0 | 7.7 ms | 9.1 ms | 10.0 ms |
-| Metal Slug 4 | 60.00 | 0 | 7.2 ms | 8.2 ms | 8.5 ms |
+| Metal Slug 2 | 60.00 | 0 | 7.9 ms | 9.5 ms | 10.4 ms |
+| Metal Slug 2 Turbo | 60.00 | 0 | 8.2 ms | 9.8 ms | 10.7 ms |
+| Metal Slug X | 60.00 | 0 | 8.8 ms | 9.3 ms | 9.6 ms |
+| Metal Slug 3 | 60.00 | 0 | 7.8 ms | 9.2 ms | 10.1 ms |
+| Metal Slug 4 | 60.00 | 0 | 7.0 ms | 8.0 ms | 8.3 ms |
 | Metal Slug 5 | 60.00 | 0 | 7.6 ms | 8.7 ms | 9.4 ms |
 
 `switch/test_ryubing.sh` runs it in Ryubing on the desktop: `RYUBING_APP` is the emulator's program and
