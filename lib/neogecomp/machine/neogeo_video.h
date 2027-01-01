@@ -103,6 +103,8 @@ private:
         uint8_t bank;
         int pixel;
     };
+    // Reuse the previous active list up to the next sprite boundary (not saved).
+    int m_spriteLine = -1, m_spriteChange = 0, m_spriteCount = 0;
     std::vector<Write> m_writes;
     std::vector<PaletteWrite> m_paletteWrites;
     std::vector<uint32_t> m_stamp;

@@ -124,9 +124,13 @@ auto GunRunScreen::picture_settings() const -> std::vector<Element> {
       "Slowdown in busy scenes",
       now.cpu_speed >= 3   ? SlowdownMode::none
       : now.cpu_speed >= 2 ? SlowdownMode::reduced
+      : now.object_search  ? SlowdownMode::search
+      : now.slot_scan      ? SlowdownMode::enhanced
                            : SlowdownMode::original,
       [&ctrl](SlowdownMode mode) { ctrl.set_slowdown(mode); },
       {{"As the arcade", SlowdownMode::original},
+       {"Enhanced", SlowdownMode::enhanced},
+       {"Search (2/Turbo)", SlowdownMode::search},
        {"Less", SlowdownMode::reduced},
        {"None", SlowdownMode::none}}));
   return rows;

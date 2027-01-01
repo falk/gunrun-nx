@@ -16,6 +16,7 @@ Output: native_NNN.cpp (the routines), native_decl.h, native_table.cpp (which bl
 """
 
 import argparse
+from collections import Counter
 import os
 import re
 import sys
@@ -23,7 +24,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import guess as guesser  # noqa: E402
 import m68k  # noqa: E402
+import optimize  # noqa: E402
 
+SLOT_SCANS = False
 ACCESS_TIMES = False
 # The cartridge's ROMWAIT (a game.cfg with `rom_wait`): the translated code counts each word the 68000 fetches from the
 # program's first MB, as M68K::PrefetchWaits does for the interpreter
@@ -253,31 +256,6 @@ def make_routines(blocks, first, rest):
     return routines
 
 
-TIME_EVERY_INSTRUCTION = True
-
-
-def liveness(block):
-    """For each instruction of the block, whether the flags it sets are wanted. At the block's end and at
-    every way out of it all flags are (the state must be whole wherever the routine can be left). With the time
-    looked at after every instruction (TIME) every instruction's end is a way out: an interrupt taken there pushes
-    the status register, flags and all, so every flag is wanted (a flag left unset showed in Breakers Revenge's
-    stack as the frames went on)."""
-    if TIME_EVERY_INSTRUCTION:
-        return [True] * len(block.insns)
-    live = m68k.ALL
-    wanted = [True] * len(block.insns)
-    for n in range(len(block.insns) - 1, -1, -1):
-        insn = block.insns[n]
-        if insn.flow != "next" or insn.interp:
-            live = m68k.ALL
-        wanted[n] = bool(insn.defs & live)
-        live = (live & ~insn.kills) | insn.uses
-        if insn.interp:
-            live = m68k.ALL
-    return wanted
-
-
-
 def directly(insn, mem, nxt):
     """C++ for the few instructions the translator has no emitter for but that need no interpreter: traps,
     the return from an exception, a constant moved to the status register. None for any other."""
@@ -296,9 +274,56 @@ def directly(insn, mem, nxt):
                 "c.pc = 0x%Xu;" % nxt, "c.MoveToSR(0x%04X);" % value, "c.cycles += 16;"]
     return None
 
-def emit_routine(out, head, members, blocks, mem, hooks=(), watches=(), entered=None):
-    """A routine's C++. After every instruction the time is looked at (TIME), as the interpreter looks before each
-    one, and every way out says how the last instruction ended for the interrupt lines (its tail, m68k.tail: what
+def ram_poll(mem, addr):
+    """Recognize short 68000 byte polls ending in a taken branch back to addr.
+    Only direct work RAM is stable until the next event. Leave the final
+    iteration to the normal instructions, including any partial iteration,
+    so flags, registers, interrupt sampling and the exit PC stay exact.
+    """
+    if ACCESS_TIMES or ROM_WAIT or PORT_WAIT or addr + 6 > len(mem):
+        return []
+
+    def word(offset):
+        return (mem[addr + offset] << 8) | mem[addr + offset + 1]
+
+    def index(op, displacement):
+        offset = displacement - 65536 if displacement & 0x8000 else displacement
+        return "((c.a[%d] + (%d)) & 0xFFFFFFu) - c.ramBase" % (op & 7, offset)
+
+    op = word(0)
+    if (op & 0xFFF8) == 0x4A28 and word(4) == 0x6BFA:  # TST.B d16(An) / BMI
+        first = index(op, word(2))
+        condition, period = "(c.ram[poll] & 128u)", 12 + 10
+    elif (op & 0xFFF8) in (0x08A8, 0x0C28) and addr + 8 <= len(mem):  # BCLR/CMPI.B #imm,d16(An)
+        first = index(op, word(4))
+        if op & 0xFFF8 == 0x08A8 and word(6) == 0x67F8:  # BEQ: bit already clear, write is a no-op
+            condition, period = "!(c.ram[poll] & %du)" % (1 << (word(2) & 7)), 20 + 10
+        elif op & 0xFFF8 == 0x0C28 and word(6) == 0x65F8:  # BCS
+            condition, period = "c.ram[poll] < %du" % (word(2) & 255), 16 + 10
+        else:
+            return []
+    elif (op & 0xF1F8 == 0x1028 and addr + 10 <= len(mem) and
+          (word(4) & 0xFFF8) == (0xB028 | (op & 0x0E00)) and word(8) == 0x65F6):
+        # MOVE.B d16(An),Dn / CMP.B d16(Am),Dn / BCS
+        first = index(op, word(2))
+        second = index(word(4), word(6))
+        condition = "(%s) < c.ramSize && c.ram[poll] < c.ram[%s]" % (second, second)
+        period = 12 + 12 + 10
+    else:
+        return []
+    return ["#ifndef NEOGECOMP_CHECK68K",
+            "    if (c.budget - c.cycles > %d) {" % period,
+            "        const uint32_t poll = %s;" % first,
+            "        if (poll < c.ramSize && %s) {" % condition,
+            "            c.cycles += (c.budget - c.cycles - 1) / %d * %d;" % (period, period),
+            "        }",
+            "    }",
+            "#endif"]
+
+
+def emit_routine(out, head, members, blocks, mem, hooks=(), watches=(), entered=None, passes=(), stats=None):
+    """A routine's C++. TIME checks every possible stopping point. Guarded regions prove that only their last
+    instruction can stop. Every way out says how it ended for the interrupt lines (its tail, m68k.tail: what
     M68K::InstructionTail would say), so that the run loop takes an interrupt after the same instruction the
     interpreter would. Every instruction can be entered (the switch at the top): a run that stopped in the middle of a
     block comes back there."""
@@ -337,13 +362,21 @@ def emit_routine(out, head, members, blocks, mem, hooks=(), watches=(), entered=
         out.append("    case 0x%X: goto I_%06X;" % (addr, addr))
     out.append("    default: neogecomp::native::NotHere(c, 0x%Xu);" % head)
     out.append("    }")
+    fast, joins = {}, set()
+    if passes and not (hooks or watches or ACCESS_TIMES or ROM_WAIT or PORT_WAIT):
+        fast, joins = optimize.plan(members, blocks, passes, stats if stats is not None else Counter())
+    scans = {}
+    if SLOT_SCANS and not (hooks or watches or ACCESS_TIMES or ROM_WAIT or PORT_WAIT):
+        import slot_scans
+        scans = slot_scans.plan(mem, members)
     placed = set()
     for index, addr in enumerate(members):
         block = blocks[addr]
         out.append("    BLOCK(%s, 0x%Xu)" % (label(addr), addr))
         if addr in hooks:
             out.append("    HOOK(0x%Xu)" % addr)
-        wanted = liveness(block)
+        if not hooks and not watches:
+            out.extend(ram_poll(mem, addr))
         ended = False
         tl = "c.LastTail()"
         for n, insn in enumerate(block.insns):
@@ -352,6 +385,10 @@ def emit_routine(out, head, members, blocks, mem, hooks=(), watches=(), entered=
             if n and insn.addr in mids and insn.addr not in placed:
                 placed.add(insn.addr)
                 out.append("    I_%06X:" % insn.addr)
+            if insn.addr in scans:
+                out.extend(scans[insn.addr])
+            if insn.addr in fast:
+                out.extend(fast[insn.addr])
             words = " ".join("%04X" % ((mem[a] << 8) | mem[a + 1]) for a in range(insn.addr, nxt, 2))
             out.append("    // %06X: %-22s %s" % (insn.addr, insn.text, words))
             if insn.addr in watches and not insn.interp:
@@ -381,7 +418,9 @@ def emit_routine(out, head, members, blocks, mem, hooks=(), watches=(), entered=
                     if not last:
                         out.append("    TIME(0x%Xu, %s)" % (nxt, tl))
                 continue
-            lines = insn.emit(wanted[n])
+            # Keep all flags on the fallback path. An interrupt can push SR after
+            # any instruction (observed in Breakers Revenge).
+            lines = insn.emit(True)
             lines = m68k.access_times(lines, insn.length, insn.text.startswith("move.")) if ACCESS_TIMES else m68k.no_access_times(lines)
             if insn.flow in ("cond", "dbcc"):
                 tl = "4"
@@ -450,6 +489,8 @@ def emit_routine(out, head, members, blocks, mem, hooks=(), watches=(), entered=
                 out.append("        LEAVE(to);")
                 ended = True
             out.append("    }")
+            if insn.addr in joins:
+                out.extend(["#ifndef NEOGECOMP_CHECK68K", "    DONE_%06X:;" % insn.addr, "#endif"])
             if not ended and not last:
                 out.append("    TIME(0x%Xu, %s)" % (nxt, tl))
         if not ended:
@@ -489,7 +530,15 @@ def main():
     ap.add_argument("--access-times", action="store_true",
                     help="tell the board where in each instruction its data accesses fall (M68K::At: a board whose "
                          "waits depend on the time of the bus cycle, the PGM's)")
+    ap.add_argument("--slot-scans", action="store_true", help="emit optional native Neo Geo slot scans")
+    ap.add_argument("--optimize", default="none", help="all, none or comma-separated: " + ", ".join(optimize.PASSES))
     args = ap.parse_args()
+    global SLOT_SCANS
+    SLOT_SCANS = args.slot_scans
+    passes = {"all": set(optimize.PASSES), "none": set()}.get(args.optimize, set(args.optimize.split(",")))
+    if passes.difference(optimize.PASSES) or (passes & {"flags", "locals"} and "regions" not in passes):
+        ap.error("invalid optimization list (flags and locals require regions)")
+    stats = Counter()
     global ACCESS_TIMES
     ACCESS_TIMES = args.access_times
     # (on by itself for a game on the PGM: its game.cfg beside the hook sources says so)
@@ -612,10 +661,12 @@ def main():
               '#include "native68k.h"', '#include "%s"' % decl_name, "",
               "using namespace neogecomp;", "using namespace neogecomp::native;", ""]
     files = []
+    if SLOT_SCANS:
+        header.insert(1, '#include "slot_scan.h"')
     current = list(header)
     entered = {}  # (instructions not at a block's start, with the routine that can be entered there)
     for head, members in routines:
-        emit_routine(current, head, members, blocks, mem, set(hooks), watches, entered)
+        emit_routine(current, head, members, blocks, mem, set(hooks), watches, entered, passes, stats)
         if len(current) > FILE_LINES:
             files.append(current)
             current = list(header)
@@ -664,6 +715,8 @@ def main():
     by_interp = sum(1 for i in insns.values() if i.interp and not directly(i, mem, i.addr + i.length))
     not_code = sum(1 for i in insns.values() if i.interp and i.text == "?")
     size = sum(i.length for i in insns.values())
+    if passes:
+        print("optimizer:", dict(stats), file=sys.stderr)
     print("recomp: %d entries -> %d instructions (%d bytes) in %d blocks, %d routines, %d files; %d left to the interpreter%s"
           % (len(entries), count, size, len(blocks), len(routines), len(files), by_interp,
              " (%d of them not instructions: data a guess took for code)" % not_code if not_code else ""))

@@ -19,7 +19,7 @@ launcher_frames=${GUNRUN_LAUNCHER_FRAMES:-20}
 game_frames=${GUNRUN_GAME_FRAMES:-180}
 capture=${GUNRUN_CAPTURE:-1}
 gameplay=${GUNRUN_GAMEPLAY:-0}
-cpu_speed=${GUNRUN_CPU_SPEED:-5}
+cpu_speed=${GUNRUN_CPU_SPEED:-1}
 picture_size=${GUNRUN_PICTURE_SIZE:-2}
 picture_look=${GUNRUN_PICTURE_LOOK:-0}
 EOF

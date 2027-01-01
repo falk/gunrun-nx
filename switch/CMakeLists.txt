@@ -37,6 +37,9 @@ add_custom_command(
   VERBATIM
 )
 
+set(GUNRUN_PGO "OFF" CACHE STRING "Engine profile feedback: OFF, GENERATE or USE")
+set_property(CACHE GUNRUN_PGO PROPERTY STRINGS OFF GENERATE USE)
+
 # ---- 3. neogecomp Neo Geo engine static library ----
 set(NEOGECOMP_SOURCES
   "${NEOGECOMP}/machine/m68k.cpp"
@@ -51,6 +54,7 @@ set(NEOGECOMP_SOURCES
   "${NEOGECOMP}/third_party/ymfm_adpcm.cpp"
   "${NEOGECOMP}/runtime/romset.cpp"
   "${NEOGECOMP}/runtime/recomp68k.cpp"
+  "${NEOGECOMP}/runtime/slot_scan.cpp"
   "${NEOGECOMP}/runtime/recomp_z80.cpp"
   "${NEOGECOMP}/runtime/game_config.cpp"
   "${NEOGECOMP}/recomp-common/archive.cpp"
@@ -118,7 +122,7 @@ target_include_directories(gunrun_neogeo PUBLIC
 )
 target_compile_options(gunrun_neogeo PRIVATE
   -O3 -march=armv8-a+crc+crypto -mtune=cortex-a57
-  -fno-math-errno -fno-trapping-math -fno-exceptions -fno-rtti -w
+  -fno-math-errno -fno-trapping-math -fno-exceptions $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti> $<$<NOT:$<STREQUAL:${GUNRUN_PGO},USE>>:-w>
 )
 
 # ---- 4. GunRun Switch executable (Arisa UI + deko3d + audren) ----
@@ -146,6 +150,8 @@ arisa_add_shaders(gunrun_picture_shaders
     crt=shaders/picture_crt.frag
 )
 
+target_compile_definitions(gunrun PRIVATE $<$<CONFIG:Debug,Profile>:GUNRUN_SD_LOGGING>)
+
 target_compile_options(gunrun PRIVATE
   -O3 -march=armv8-a+crc+crypto -mtune=cortex-a57
   -fno-math-errno -fno-trapping-math -fno-exceptions -fno-rtti
@@ -166,6 +172,43 @@ target_link_libraries(gunrun PRIVATE
   z
   m
 )
+
+# Keep the translated games and UI dependencies out of the LTO partition.
+option(GUNRUN_LTO "Link-time optimization for the engine and Switch front end" ON)
+if(GUNRUN_LTO AND CMAKE_BUILD_TYPE STREQUAL "Release" AND NOT GUNRUN_PGO STREQUAL "GENERATE")
+  target_compile_options(gunrun_neogeo PRIVATE -flto=auto)
+  target_compile_options(gunrun PRIVATE -flto=auto)
+  target_link_options(gunrun PRIVATE -flto=auto -O3)
+endif()
+
+if(GUNRUN_PGO STREQUAL "GENERATE" OR GUNRUN_PGO STREQUAL "USE")
+  # Only the frame loop and chips. Counters in the generated games would
+  # dominate both training time and memory, and distort the workload.
+  set(profile_sources
+    machine/neogeo.cpp machine/neogeo_sound.cpp machine/neogeo_video.cpp
+    machine/m68k.cpp machine/z80.cpp runtime/recomp68k.cpp runtime/recomp_z80.cpp
+    third_party/ymfm_opn.cpp third_party/ymfm_ssg.cpp third_party/ymfm_adpcm.cpp)
+  list(TRANSFORM profile_sources PREPEND "${NEOGECOMP}/")
+  if(GUNRUN_PGO STREQUAL "GENERATE")
+    set(profile_flags -fprofile-generate=pgo)
+    target_sources(gunrun PRIVATE pgo.cpp)
+    target_compile_definitions(gunrun PRIVATE GUNRUN_PGO_GENERATE)
+    target_link_options(gunrun PRIVATE -Wl,--wrap=__gcov_init,--wrap=__gcov_exit)
+    target_link_libraries(gunrun PRIVATE gcov)
+  else()
+    if(NOT EXISTS "${CMAKE_CURRENT_BINARY_DIR}/pgo/complete")
+      message(FATAL_ERROR "Run switch/import_pgo.py on a completed training log first")
+    endif()
+    set(profile_flags "-fprofile-use=${CMAKE_CURRENT_BINARY_DIR}/pgo" -fprofile-correction -Werror=missing-profile)
+    set_property(SOURCE ${profile_sources} APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/pgo/complete")
+  endif()
+  # devkitA64 libgcov uses incompatible TLS for indirect-call profiling.
+  # Collect branch counts only, with the same counter layout on both passes.
+  set_property(SOURCE ${profile_sources} APPEND PROPERTY COMPILE_OPTIONS
+    "-fprofile-prefix-path=${CMAKE_CURRENT_BINARY_DIR}" ${profile_flags} -fno-profile-values -fno-vpt)
+elseif(NOT GUNRUN_PGO STREQUAL "OFF")
+  message(FATAL_ERROR "GUNRUN_PGO must be OFF, GENERATE or USE")
+endif()
 
 nx_generate_nacp(
   OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/gunrun.nacp"

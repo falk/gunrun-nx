@@ -1,4 +1,5 @@
 #include "gunrun_state.hpp"
+#include "gameplay_script.hpp"
 
 #include "neogeo_test_rom.h"
 #include "neogeo.h"
@@ -22,6 +23,7 @@ constexpr const char* kRomsDir = "sdmc:/switch/gunrun/roms";
 constexpr const char* kSavesDir = "sdmc:/switch/gunrun/saves";
 constexpr const char* kSettingsIni = "sdmc:/switch/gunrun/gunrun.ini";
 constexpr int kMostSpeed = 5; // (times the board's 12 MHz)
+constexpr int kMaxTestSpeed = 10;
 constexpr const char* kAutoTestIni = "sdmc:/switch/gunrun/autotest.ini";
 constexpr const char* kLogFile = "sdmc:/switch/gunrun/gunrun.log";
 constexpr std::int32_t kStickDeadzone = 10000;
@@ -66,8 +68,6 @@ void make_dirs(const std::string& path) {
   }
 }
 
-constexpr int kAutoPlayFrom = 900; // (every game is past its menus by then)
-
 auto file_exists(const std::string& path) -> bool {
   struct stat st {};
   return stat(path.c_str(), &st) == 0;
@@ -86,9 +86,11 @@ GunRunController::GunRunController(GamePicture picture)
   make_dirs(kBaseDir);
   make_dirs(kRomsDir);
   make_dirs(kSavesDir);
+#ifdef GUNRUN_SD_LOGGING
   if (!g_log) {
     g_log = std::fopen(kLogFile, "w");
   }
+#endif
   logf("[gunrun-nx] starting GunRun Switch (Arisa UI + deko3d + audren, 720p 60fps)\n");
 
   padConfigureInput(2, HidNpadStyleSet_NpadStandard);
@@ -253,6 +255,10 @@ void GunRunController::load_settings() {
         settings_.last_game = line.substr(eq + 1);
       } else if (k == "board_speed") {
         settings_.cpu_speed = std::clamp(v, 1, kMostSpeed);
+      } else if (k == "slot_scan") {
+        settings_.slot_scan = (v != 0);
+      } else if (k == "object_search") {
+        settings_.object_search = (v != 0);
       } else if (k == "skip_bios") {
         settings_.skip_bios = (v != 0);
       } else if (k == "aes") {
@@ -279,6 +285,8 @@ void GunRunController::save_settings() const {
       << "free_play=" << (settings_.free_play ? 1 : 0) << "\n"
       << "last_game=" << settings_.last_game << "\n"
       << "board_speed=" << settings_.cpu_speed << "\n"
+      << "object_search=" << settings_.object_search << "\n"
+      << "slot_scan=" << settings_.slot_scan << "\n"
       << "skip_bios=" << (settings_.skip_bios ? 1 : 0) << "\n"
       << "aes=" << (settings_.aes_mode ? 1 : 0) << "\n"
       << "one_frame_less=" << (settings_.one_frame_less ? 1 : 0) << "\n"
@@ -327,13 +335,19 @@ void GunRunController::load_autotest() {
       settings_.size = static_cast<PictureSize>(std::clamp(std::atoi(v.c_str()), 0, 2));
     } else if (k == "picture_look") {
       settings_.look = static_cast<PictureLook>(std::clamp(std::atoi(v.c_str()), 0, 2));
+    } else if (k == "slot_scan") {
+      autotest_.slot_scan = std::atoi(v.c_str()) != 0;
+    } else if (k == "object_search") {
+      autotest_.object_search = std::atoi(v.c_str()) != 0;
     } else if (k == "cpu_speed") {
-      autotest_.cpu_speed = std::clamp(std::atoi(v.c_str()), 1, kMostSpeed);
+      autotest_.cpu_speed = std::clamp(std::atoi(v.c_str()), 1, kMaxTestSpeed);
     }
   }
   in.close();
   std::remove(kAutoTestIni); // (at once: a test that is cut off must not run again at the next start)
   settings_.cpu_speed = autotest_.cpu_speed;
+  settings_.slot_scan = autotest_.slot_scan;
+  settings_.object_search = autotest_.object_search;
   settings_.free_play = !autotest_.gameplay; // (the script puts coins in, as the PC bench does)
   logf("[AUTOTEST] enabled target=%s launcher_frames=%d game_frames=%d cpu_speed=%d\n",
        autotest_.target.c_str(), autotest_.launcher_frames,
@@ -421,6 +435,8 @@ void GunRunController::finish_loading() {
 
 void GunRunController::apply_settings(neogecomp::NeoGeo& board) const {
   board.SetCpuSpeed(settings_.cpu_speed);
+  board.cpu.objectSearch.enabled = settings_.object_search && settings_.cpu_speed == 1;
+  board.cpu.slotScans.enabled = settings_.slot_scan && settings_.cpu_speed == 1;
   board.oneFrameLess = settings_.one_frame_less;
   board.dips = settings_.free_play ? 0xBF : 0xFF;
 }
@@ -557,7 +573,9 @@ void GunRunController::set_picture_look(PictureLook look) {
 }
 
 void GunRunController::set_slowdown(SlowdownMode mode) {
-  settings_.cpu_speed = mode == SlowdownMode::original ? 1 : mode == SlowdownMode::reduced ? 2 : kMostSpeed;
+  settings_.slot_scan = mode == SlowdownMode::enhanced;
+  settings_.object_search = mode == SlowdownMode::search;
+  settings_.cpu_speed = mode == SlowdownMode::none ? kMostSpeed : mode == SlowdownMode::reduced ? 2 : 1;
   settings_changed();
 }
 
@@ -734,19 +752,8 @@ auto GunRunController::tick() -> bool {
     // Scripted play, the same in every game: coins, Start through the menus, then run right shooting, jumping and
     // throwing grenades, with a coin and Start now and then to continue
     if (autotest_.enabled && autotest_.gameplay) {
-      const int f = auto_game_frames_;
-      std::uint32_t p1 = 0;
-      if ((f >= 20 && f < 28) || (f >= 40 && f < 48)) sys |= neogecomp::NeoGeo::kCoin1;
-      if (f >= 60 && f < kAutoPlayFrom && (f % 70) < 8) sys |= neogecomp::NeoGeo::kStart1;
-      if (f >= 180 && f < kAutoPlayFrom && (f % 40) < 4) p1 |= 1u << 4;
-      if (f >= kAutoPlayFrom) {
-        p1 |= 1u << 3;
-        if (f % 6 < 3) p1 |= 1u << 4;
-        if (f % 90 >= 40 && f % 90 < 48) p1 |= 1u << 5;
-        if (f % 110 >= 70 && f % 110 < 76) p1 |= 1u << 6;
-        if (f % 600 < 8) sys |= neogecomp::NeoGeo::kCoin1;
-        if (f % 600 >= 30 && f % 600 < 38) sys |= neogecomp::NeoGeo::kStart1;
-      }
+      std::uint32_t p1;
+      gameplay_script(auto_game_frames_, p1, sys);
       board_->inputs[0] = p1;
       board_->inputs[1] = 0;
     }
@@ -810,10 +817,27 @@ auto GunRunController::tick() -> bool {
         auto_vsyncs_at_start_ = picture_.missed_vsyncs();
         picture_.reset_statistics();
         auto_board_late_ = 0;
+        auto_last_exit_ = auto_long_gaps_ = auto_max_gap_ = 0;
+        auto_exits_ = 0;
+        auto& search = board_->cpu.objectSearch;
+        // Preserve the traversal in progress at the warm-up boundary.
+        search.passes = search.exits = search.records = search.savedCycles = 0;
+        auto& scans = board_->cpu.slotScans;
+        scans.completed = scans.skipped = scans.savedCycles = 0;
       } else if (auto_game_frames_ > auto_from) {
         auto_intervals_ms_.push_back(static_cast<float>(raw_dt * 1000.0));
         auto_work_ms_.push_back(static_cast<float>(cpu_ms));
         auto_board_late_ += board_->frameLate ? 1 : 0;
+        const auto exits = board_->cpu.objectSearch.exits;
+        if (exits != auto_exits_) {
+          if (auto_last_exit_) {
+            const int gap = auto_game_frames_ - auto_last_exit_;
+            auto_long_gaps_ += gap > 2;
+            auto_max_gap_ = std::max(auto_max_gap_, gap);
+          }
+          auto_last_exit_ = auto_game_frames_;
+          auto_exits_ = exits;
+        }
       }
       if (auto_game_frames_ >= autotest_.game_frames) {
         finish_autotest_game();
@@ -868,6 +892,20 @@ void GunRunController::finish_autotest_game() {
   const auto drawn = picture_.statistics();
   const auto vsyncs = picture_.missed_vsyncs() - auto_vsyncs_at_start_;
   const auto under = audio_.Underruns() - auto_underruns_at_start_;
+  const auto& search = board_->cpu.objectSearch;
+  if (search.passes || search.exits || search.enabled) {
+    logf("[AUTOTEST] logic target=%s object_search=%d updates=%llu ups=%.4f exits=%llu "
+         "long_gaps=%d max_gap=%d records=%llu saved_cycles=%llu\n",
+         active_game_id_.c_str(), search.enabled, static_cast<unsigned long long>(search.passes),
+         1000.0 * search.passes / sum, static_cast<unsigned long long>(search.exits),
+         auto_long_gaps_, auto_max_gap_, static_cast<unsigned long long>(search.records),
+         static_cast<unsigned long long>(search.savedCycles));
+  }
+  const auto& scans = board_->cpu.slotScans;
+  logf("[AUTOTEST] slots target=%s enabled=%d scans=%llu skipped=%llu saved_cycles=%llu resets=%u\n",
+       active_game_id_.c_str(), scans.enabled, static_cast<unsigned long long>(scans.completed),
+       static_cast<unsigned long long>(scans.skipped), static_cast<unsigned long long>(scans.savedCycles),
+       static_cast<unsigned>(board_->l.resets));
   logf("[AUTOTEST] result target=%s speed=%dx frames=%zu fps=%.2f interval_ms p50=%.2f p99=%.2f max=%.2f "
        "missed=%d off_by_2ms=%d longest_miss=%d work_ms avg=%.2f p99=%.2f max=%.2f board_slow=%d "
        "underruns=%llu nonblack=%llu vsyncs_missed=%llu pictures shown=%llu repeated=%llu dropped=%llu "

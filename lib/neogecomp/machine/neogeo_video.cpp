@@ -5,6 +5,7 @@
 // Modified by deaconblue5 for GunRun, December 2026.
 // The line renderer and its timing are from vornoff's Neo Geo Launcher (MIT): see neogeo_video.h.
 #include "neogeo_video.h"
+#include "sprite_blend.h"
 
 #include "../runtime/state.h"
 
@@ -77,11 +78,11 @@ namespace {
                     (sh ? shadowed : colour)[c] = 0xFF000000u | static_cast<uint32_t>(l[b]) << 16 | static_cast<uint32_t>(l[g]) << 8 | l[r];
                 }
             }
-            std::memset(zoomX, 0, sizeof zoomX);
+            // Source columns in display order. NEON table lookup maps 0xff to zero.
+            std::memset(zoomX, 0xff, sizeof zoomX);
             for (int z = 0; z < 16; z++) {
-                for (int k = 0; k <= z; k++) {
-                    zoomX[z][kZoomOrder[k]] = 1;
-                }
+                std::copy_n(kZoomOrder, z + 1, zoomX[z]);
+                std::sort(zoomX[z], zoomX[z] + z + 1);
             }
         }
     };
@@ -306,20 +307,38 @@ void NeoVideo::FindSprites(int line) {
     uint16_t *list = s.active[line & 3];
     int count = 0, y = 0, rows = 0, t5 = 5; // (t5: the time in fifths of a pixel)
     if (m_writes.empty()) { // (nothing written this line: when each entry is read makes no difference)
+        // Sticky entries follow their parent. Until a parent starts or ends, the
+        // same prefix fills the list, even if we stopped at the 96-sprite cap.
+        if (line != kFirstLine && line == m_spriteLine + 1 && line < m_spriteChange) {
+            std::memcpy(list, s.active[(line - 1) & 3], (m_spriteCount + 1) * sizeof(*list));
+            m_spriteLine = line;
+            return;
+        }
+        m_spriteChange = kBlankLine;
         const uint16_t *scb3 = &s.vram[0x8200];
         bool on = false;
         for (int n = 1; n < kMaxSprites && count < kMaxPerLine; n++) {
             const unsigned v = scb3[n];
             if (!(v & 0x40)) {
                 const unsigned tall = v & 0x3F;
-                on = tall && (tall > 0x20 || ((static_cast<unsigned>(line) - 0x200 + (v >> 7)) & 0x1FF) < tall * 16);
+                const unsigned offset = (line + (v >> 7)) & 0x1FF;
+                on = offset < tall * 16;
+                // Zero rows never show, and 32 or more cover the full 512-line wrap.
+                if (tall && tall < 32) {
+                    const int distance = (on ? tall * 16 : 512) - offset;
+                    m_spriteChange = std::min(m_spriteChange, line + distance);
+                }
             }
             list[count] = static_cast<uint16_t>(n);
             count += on;
         }
         list[count] = 0;
+        m_spriteLine = line;
+        m_spriteCount = count;
         return;
     }
+    // A timed read can see an earlier value than the one left in VRAM.
+    m_spriteLine = -1;
     for (int n = 1; n < kMaxSprites && count < kMaxPerLine; n++) {
         const uint16_t scb3 = VramAt(static_cast<uint16_t>(0x8200 + n), t5 / 5);
         if (!(scb3 & 0x40)) {
@@ -424,20 +443,13 @@ void NeoVideo::DrawSprites(int line) {
         if (!SpriteRow(data, pixelRow, flip, px)) {
             continue;
         }
-        if (zoomXv == 15 && x <= 512 - 16 && !monitor && !owners) { // (full width, not over the buffer's end)
-            uint16_t *at = buffer + x;
-            const uint16_t set = static_cast<uint16_t>(base | 0x8000);
-            for (int i = 0; i < 16; i++) {
-                at[i] = px[i] ? static_cast<uint16_t>(set | px[i]) : at[i];
-            }
+        if (x <= 512 - 16 && !monitor && !owners) {
+            neo_blend_sprite_row(buffer + x, px, static_cast<uint16_t>(base | 0x8000), t.zoomX[zoomXv], zoomXv);
             continue;
         }
         int ox = x;
-        for (int i = 0; i < 16; i++) {
-            if (!t.zoomX[zoomXv][i]) {
-                continue;
-            }
-            const int c = px[i];
+        for (int i = 0; i <= zoomXv; i++) {
+            const int c = px[t.zoomX[zoomXv][i]];
             if (c) {
                 if(monitor)monitor->dot(tracked,ox,static_cast<uint16_t>(base|c));
                 buffer[ox & 0x1FF] = static_cast<uint16_t>((base | c) | 0x8000);
@@ -511,7 +523,9 @@ void NeoVideo::ShowLine(int line, uint32_t *out) {
         const uint32_t fixMask = (fixBytes ? fixBytes : 0x20000) - 1;
         // The map entry of a column is read during the line: for its left 4 pixels at line pixel 9 + 8 col, for its
         // right 4 at 13 + 8 col
-        for (int half = 0; half < kWidth / 4; half++) {
+        // With no VRAM writes both halves use the same tile and bank.
+        const int halves = m_writes.empty() ? 2 : 1;
+        for (int half = 0; half < kWidth / 4; half += halves) {
             const int col = half >> 1;
             const uint16_t e = VramAt(static_cast<uint16_t>(0x7000 + col * 32 + row), 9 + 4 * half);
             uint32_t code = e & 0xFFF;
@@ -526,10 +540,14 @@ void NeoVideo::ShowLine(int line, uint32_t *out) {
             }
             const uint8_t *tile = board ? &board[((e & 0xFFF) * 32) & 0x1FFFF] : &fix[(code * 32) & fixMask];
             const uint16_t base = static_cast<uint16_t>((e >> 12) << 4);
-            if (!((half & 1) ? tile[py] | tile[8 + py] : tile[0x10 + py] | tile[0x18 + py])) {
-                continue; // (nothing in these four pixels)
+            const int first = (half & 1) * 4;
+            const int end = first + halves * 4;
+            const int left = tile[0x10 + py] | tile[0x18 + py];
+            const int right = tile[py] | tile[8 + py];
+            if (!(halves == 2 ? (left | right) : (first ? right : left))) {
+                continue;
             }
-            for (int k = (half & 1) * 4; k < (half & 1) * 4 + 4; k++) {
+            for (int k = first; k < end; k++) {
                 const int c = FixPixel(tile, k, py);
                 if (c) {
                     pix[col * 8 + k] = static_cast<uint16_t>(base | c);
@@ -608,6 +626,7 @@ void NeoVideo::FrameEnd() {
 void NeoVideo::Serialize(Archive &ar) {
     ar.Pod(s);
     if (!ar.Saving()) {
+        m_spriteLine = -1;
         m_rgbStale = true;
         m_writes.clear();
         m_paletteWrites.clear();

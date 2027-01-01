@@ -7,6 +7,7 @@
 # yourself, never publish it or a program built with it.
 #   GUNRUN_OUT           the folder for everything built (out/ in the repository)
 #   GUNRUN_NATIVE_DIR    where the code goes ($GUNRUN_OUT/native)
+#   GUNRUN_M68K_OPT      none (default), all or a comma-separated selection of regions,flags,locals,dbra
 #   JOBS                 games translated side by side (4)
 set -euo pipefail
 ROMS=$(realpath "${1:?usage: translate_games.sh ROMS [GAME...]}"); shift
@@ -14,6 +15,7 @@ REPO=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${GUNRUN_OUT:-$REPO/out}
 NATIVE=${GUNRUN_NATIVE_DIR:-$OUT/native}
 WORK=$OUT/translate; GAMES_DIR=$WORK/games
+OPT=${GUNRUN_M68K_OPT:-none}
 M68K=$REPO/lib/neogecomp/tools/m68k/recomp.py; Z80=$REPO/lib/neogecomp/tools/z80/recompz80.py
 export PYTHONDONTWRITEBYTECODE=1
 
@@ -43,8 +45,8 @@ translate() {
   { published "$g" 68000; sed -n 's/^68000 //p' "$REPO/switch/entries/$g.txt"; } | clean |
     grep -E '^(0[0-9A-F]|C[01])[0-9A-F]{4}$' > "$w/entries.txt"
   { published "$g" z80; sed -n 's/^z80 //p' "$REPO/switch/entries/$g.txt"; } | clean | tr 'MS' 'ms' > "$w/z80.txt"
-  python3 "$M68K" --program "$w/program.bin" --entries <(grep -v '^C' "$w/entries.txt") --out "$w/gen" \
-    --guess "$w/guesses.txt"
+  python3 "$M68K" --slot-scans --optimize "$OPT" --program "$w/program.bin" --entries <(grep -v '^C' "$w/entries.txt") --out "$w/gen" \
+    --guess "$w/guesses.txt" || return 1
   python3 "$Z80" --program "$w/m1.bin" --name m1 --limit 8000 --entries "$w/z80.txt" --out "$w/gen"
   if grep -q '^m1 FF' "$w/z80.txt"; then # (the idle loop some sound programs keep at the top of the Z80's RAM)
     python3 "$Z80" --program "$w/m1.bin" --name m1ram --tag m1 --base FF00 --limit 10000 \
@@ -70,7 +72,7 @@ done
 bios=$GAMES_DIR/bios; mkdir -p "$bios"
 cat "$GAMES_DIR"/*/entries.txt | grep '^C' | sort -u > "$bios/entries.txt" || true
 cat "$GAMES_DIR"/*/z80.txt | grep '^sm1 ' | sort -u > "$bios/z80.txt" || true
-python3 "$M68K" --program "$GAMES_DIR/${have[0]}/bios.bin" --base C00000 --name bios --entries "$bios/entries.txt" \
+python3 "$M68K" --optimize "$OPT" --program "$GAMES_DIR/${have[0]}/bios.bin" --base C00000 --name bios --entries "$bios/entries.txt" \
   --out "$bios/gen" --guess "$bios/guesses.txt" | sed 's/^recomp:/bios/; s/;.*//' | head -1
 python3 "$Z80" --program "$GAMES_DIR/${have[0]}/sm1.bin" --name sm1 --limit 8000 --entries "$bios/z80.txt" \
   --out "$bios/gen" >/dev/null

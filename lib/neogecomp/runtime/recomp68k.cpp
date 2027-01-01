@@ -301,8 +301,23 @@ void M68K::Run(uint64_t until, Mode mode, bool exact) {
             if (keepHistory) {
                 Remember(pc);
             }
+#ifdef NEOGECOMP_GUEST_PROFILE
+            const auto before = cycles;
+            const auto start = pc;
+#endif
+            // A pending interrupt can force even translated PCs through
+            // ExecuteOne. Only the matching native task dispatcher arms this
+            // profiler, so unrelated games never count these addresses.
+            if (mode == Mode::Native && objectSearch.armed) {
+                if (pc == 0x2470) objectSearch.dispatch(a[0]);
+                if (pc == 0x1658) ++objectSearch.exits;
+            }
             ExecuteOne();
             cycles += m_cycles;
+#ifdef NEOGECOMP_GUEST_PROFILE
+            extern void ProfileInstruction(uint32_t, uint32_t, uint64_t);
+            ProfileInstruction(start, pc, cycles - before);
+#endif
             interpreted++;
             if (m_jumped) {
                 Record(pc); // (a computed jump, a return, an exception: a place the translator should start from)

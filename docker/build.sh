@@ -24,7 +24,7 @@ fi
 docker build -t "$IMAGE" -f "$REPO/docker/Dockerfile" "$REPO"
 docker run --rm -u "$(id -u):$(id -g)" \
     -v "$REPO:/work:ro" -v "$OUT:/out" "${ROMS[@]}" \
-    -e JOBS="${JOBS:-$(nproc)}" "$IMAGE" bash -c '
+    -e GUNRUN_M68K_OPT="${GUNRUN_M68K_OPT:-none}" -e JOBS="${JOBS:-$(nproc)}" "$IMAGE" bash -c '
     set -euo pipefail
     [ ! -d /roms ] || GUNRUN_OUT=/out/docker-translate GUNRUN_NATIVE_DIR=/out/native JOBS=4 \
         /work/switch/translate_games.sh /roms

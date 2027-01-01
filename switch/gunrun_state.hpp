@@ -24,6 +24,8 @@ enum class SlowdownMode : std::uint8_t {
   original = 0, // the board's own speed, with its slowdown in busy scenes
   reduced = 1,  // the 68000 at twice its speed
   none = 2,     // five times
+  enhanced = 3, // native slot scans at the original 12 MHz
+  search = 4,   // native object search in 2 and Turbo only
 };
 
 enum class ScreenMode : std::uint8_t {
@@ -46,7 +48,9 @@ struct GameEntry {
 struct Settings {
   PictureSize size{PictureSize::wide};
   PictureLook look{PictureLook::sharp};
-  int cpu_speed{5}; // (1 has the arcade's slowdown)
+  int cpu_speed{1};
+  bool slot_scan{false};
+  bool object_search{false};
   bool free_play{true};
   bool skip_bios{true};
   bool aes_mode{false};
@@ -63,7 +67,9 @@ struct AutoTestConfig {
   int game_frames{240};
   bool capture{false};
   bool gameplay{false};
-  int cpu_speed{5}; // (1 has the arcade's slowdown)
+  int cpu_speed{1};
+  bool slot_scan{false};
+  bool object_search{false};
 };
 
 class GunRunController {
@@ -178,6 +184,8 @@ class GunRunController {
   std::vector<float> auto_intervals_ms_;
   std::vector<float> auto_work_ms_;
   int auto_board_late_{0};
+  int auto_last_exit_{0}, auto_long_gaps_{0}, auto_max_gap_{0};
+  std::uint64_t auto_exits_{0};
   std::uint64_t auto_underruns_at_start_{0};
   std::uint64_t auto_vsyncs_at_start_{0};
   std::uint64_t auto_sound_lost_at_start_{0};

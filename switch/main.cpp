@@ -13,21 +13,27 @@
 #include <cstdio>
 #include <string>
 
+#ifdef GUNRUN_PGO_GENERATE
+void dump_profiles(int socket);
+#endif
+
 namespace {
 
 void early_log(const std::string& msg) {
   std::fprintf(stderr, "%s\n", msg.c_str());
   std::fflush(stderr);
   svcOutputDebugString(msg.c_str(), msg.size());
+#ifdef GUNRUN_SD_LOGGING
   if (FILE* f = std::fopen("sdmc:/switch/gunrun/gunrun.log", "a")) {
     std::fprintf(f, "%s\n", msg.c_str());
     std::fclose(f);
   }
+#endif
 }
 
 auto run_gunrun() -> int {
   socketInitializeDefault();
-  nxlinkStdio();
+  [[maybe_unused]] const int nxlink = nxlinkStdio();
   early_log("[gunrun-nx] booting Arisa HorizonProviderFactory");
 
   arisa::provider::AbsentAudioProvider absent_audio;
@@ -82,6 +88,9 @@ auto run_gunrun() -> int {
               ran.error().explanation());
   }
 
+#ifdef GUNRUN_PGO_GENERATE
+  if (nxlink >= 0) dump_profiles(nxlink);
+#endif
   appletSetAutoSleepDisabled(false);
   socketExit();
   return 0;

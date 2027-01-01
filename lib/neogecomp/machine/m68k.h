@@ -507,6 +507,26 @@ public:
     // The game's routine at `address`, called from C++: run until it returns
     void CallGuest(uint32_t address);
 
+    // Per-machine enhancement and profiling counters. Not guest state.
+    struct SlotScans {
+        bool enabled = false;
+        uint64_t completed = 0, skipped = 0, savedCycles = 0;
+    } slotScans;
+
+    struct ObjectSearch {
+        bool enabled = false, armed = false, sawTask = false;
+        uint64_t records = 0, savedCycles = 0, passes = 0, exits = 0;
+        void dispatch(uint32_t target) {
+            if (target != 0x15BA) {
+                sawTask = true;
+            } else {
+                if (armed && sawTask) ++passes;
+                armed = true;
+                sawTask = false;
+            }
+        }
+    } objectSearch;
+
 private:
     void Record(uint32_t address);
     void RunChecked(uint64_t until, bool exact);
