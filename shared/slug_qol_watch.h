@@ -110,6 +110,46 @@ struct RapidFire {
     }
 };
 
+// Slug attack on D: in a Slug, D is shoot and jump together, and the two pressed by hand never are. The one pressed last
+// counts: a jump goes down for four frames without the shot, then the shot goes on and the jump is spent until it is let
+// go. Before Rapid fire, which then sees the shoot button as it is. (A frame may be asked for once more.)
+struct AttackButton {
+    struct Side {
+        bool was = false, spent = false, attacks = false; // attacks: D is down now, and Rapid fire leaves it alone
+        int jumping = 0;
+    } sides[2], before[2];
+    uint64_t at[2] = {~0ull, ~0ull};
+
+    uint32_t Step(int side, uint32_t bits, uint32_t shoot, uint32_t jump, uint32_t attack, bool riding, uint64_t frame) {
+        if (at[side] == frame) {
+            sides[side] = before[side];
+        } else {
+            before[side] = sides[side], at[side] = frame;
+        }
+        Side &s = sides[side];
+        const bool pressed = (bits & jump) != 0, begins = pressed && !s.was;
+        s.was = pressed;
+        s.attacks = riding && (bits & attack);
+        if (!riding || !pressed) {
+            s.spent = false, s.jumping = 0;
+        } else if (begins) {
+            s.spent = false, s.jumping = 4;
+        }
+        if (!riding) {
+            return bits;
+        }
+        if (bits & attack) {
+            return bits | shoot | jump;
+        }
+        if (s.jumping > 0) {
+            s.jumping--;
+            return bits & ~shoot;
+        }
+        s.spent = s.spent || (pressed && (bits & shoot));
+        return s.spent ? bits & ~jump : bits;
+    }
+};
+
 // ... only in a mission, and not in a Slug whose Vulcan is locked by holding the button (Vulcan Fix, ours or the game's
 // own)
 inline bool Repeats(const Facts &facts, const uint8_t *ram, int side, bool vulcanFix) {

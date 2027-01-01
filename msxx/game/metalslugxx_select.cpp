@@ -37,6 +37,7 @@ void msxx_select_step() {
 // Opens the main menu (from the title, after a game, after the staff roll).
 extern "C" REX_FUNC(__imp__sub_823EA2E0);
 extern "C" REX_FUNC(sub_82574428);
+extern "C" REX_FUNC(sub_821F4778);  // plays a sound (0) or music (1) by its number
 extern "C" REX_FUNC(sub_823FB148);  // looks for the Leona add-on (Main Mission does it when it is pressed, in a thread of its own)
 extern "C" REX_FUNC(sub_823EA2E0) {
   const bool wanted = Wanted();
@@ -48,7 +49,7 @@ extern "C" REX_FUNC(sub_823EA2E0) {
   }
   g_picking = true;
   base[kKind] = 1;   // the main mission
-  const int level = metalslugxx::AttackOn() ? 0 : REXCVAR_GET(start_difficulty);
+  const int level = metalslugxx::AttackOn() && !metalslugxx::AttackTimed() ? 0 : REXCVAR_GET(start_difficulty);
   base[kLevel] = level == 1 ? 0 : level == 2 ? 7 : 3;  // Beginner, Hard, Normal
   const auto lr = ctx.lr;
   const auto sp = ctx.r1;
@@ -61,7 +62,12 @@ extern "C" REX_FUNC(sub_823EA2E0) {
   ctx.r6.u64 = R32(base, R32(base, kShell) + 592);
   sub_82574428(ctx, base);
   REXLOG_INFO("straight to the character select: {:08X}", ctx.r3.u32);
-  ctx.r3.u64 = ctx.r3.s32 >= 0;
+  const bool open = ctx.r3.s32 >= 0;
+  ctx.r1.u64 = sp.u32 - 128;
+  ctx.r3.u64 = 1;
+  ctx.r4.u64 = 11;  // what Main Mission starts when it is pressed; it goes on through the select
+  sub_821F4778(ctx, base);
+  ctx.r3.u64 = open;
   ctx.r1 = sp;
   ctx.lr = lr;
 }

@@ -66,6 +66,8 @@ static uint64_t sprites60, palettes60; // They go up when the sprites or the col
 // Copyright (C) 2026 Tommy McLeroy. Part of neogecomp.
 // The line renderer and its timing are from vornoff's Neo Geo Launcher (MIT): see neogeo_video.h.
 #include "neogeo_video.h"
+#include "../slug_calm.h"
+#include "../../shared/slug_credit.h"
 #include "neogeo.h"
 #include <cstddef>
 
@@ -531,6 +533,7 @@ void NeoVideo::DrawSprites(int line) {
 }
 
 void NeoVideo::ShowLine(int line, uint32_t *out) {
+    const slugcalm::Line calm(s, m_paletteWrites, line == kFirstLine && !slugRedraw);
     const Tables &t = T();
     const uint16_t *pal = s.palette[s.paletteBank];
     uint16_t pix[kWidth];
@@ -613,10 +616,19 @@ void NeoVideo::ShowLine(int line, uint32_t *out) {
             }
         }
         const uint32_t fixMask = (fixBytes ? fixBytes : 0x20000) - 1;
+        uint64_t credits = 0;
+        if (slug_no_credits) {
+            uint16_t cells[40];
+            for (int col = 0; col < 40; col++) {
+                cells[col] = VramAt(static_cast<uint16_t>(0x7000 + col * 32 + row), 9 + 8 * col);
+            }
+            credits = slug_credit_cells(cells);
+        }
         // The map entry of a column is read during the line: for its left 4 pixels at line pixel 9 + 8 col, for its
         // right 4 at 13 + 8 col
         for (int half = 0; half < kWidth / 4; half++) {
             const int col = half >> 1;
+            if (credits >> col & 1) continue; // Show credits Off
             const uint16_t e = VramAt(static_cast<uint16_t>(0x7000 + col * 32 + row), 9 + 4 * half);
             uint32_t code = e & 0xFFF;
             if (banked) {
@@ -758,7 +770,7 @@ fps60::Place ring60(uint64_t **t) {
 #undef private
 #undef thread_local
 
-// 60fps (experimental) for 4 and 5: a picture halfway between two of the game's, drawn by this second copy of its
+// 60fps for 4 and 5: a picture halfway between two of the game's, drawn by this second copy of its
 // drawing. Nothing the game uses is written here.
 namespace neogecomp {
 NeoGeo *slugRedraw = nullptr;

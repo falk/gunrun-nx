@@ -401,7 +401,10 @@ struct Maker
 			int u = (int)(std::min_element(c.end() - LEAD, c.end() - LEAD + NEAR) - (c.end() - LEAD));
 			for (int y = H - 1; y >= 0; y--) { again[y] = u; u += f[y * LEAD + u]; }
 		}
-		// colour left over at the seam, line by line, evened out up and down
+		even();
+	}
+	void even()	// colour left over at the seam, line by line, evened out up and down
+	{
 		std::vector<std::array<float, 3>> raw(H);
 		for (int y = 0; y < H; y++)
 		{
@@ -554,13 +557,14 @@ inline uint32_t levelFile(int stage)
 			0x5EC9000, 0x5F24000, 0x618B000, 0x6408800, 0x668A800, 0x6720800, 0x683B000, 0x691E000, 0x6B60800, 0x6D17000, 0x6E93000 };
 	return stage >= 0 && stage < (int)std::size(at) ? at[stage] : 0;
 }
+constexpr uint32_t GRASS = 0x7638800;	// on the cartridge: the moving grass at the front of stage 0, 8 pictures of 8 tiles
 // Which way suits which place, picked by eye: stage, layer, side, first row
 inline int styleOf(int stage, int layer, int side, int row)
 {
 	static const struct { int8_t stage, layer, side, row, style; } S[] = {
 		{ 0, 2, 0, 2, CLOSE }, { 0, 0, 0, 0, MIRROR }, { 14, 0, 0, 0, MIRROR }, { 18, 1, 1, 10, RIM }, { 18, 2, 1, 11, RIM }, { 1, 1, 1, 0, CLOSE }, { 1, 1, 1, 2, CLOSE }, { 1, 0, 0, 2, CLOSE }, { 1, 2, 1, 5, SOLID }, { 2, 0, 1, 0, CLOSE }, { 3, 0, 1, 0, CLOSE }, { 4, 1, 1, 0, SOLID },
 		{ 10, 0, 1, 0, CLOSE }, { 14, 0, 1, 0, CLOSE }, { 15, 0, -1, 0, MIRROR }, { 16, 0, -1, 0, CLOSE }, { 17, 0, -1, 0, MIRROR },
-		{ 20, 2, -1, 0, ROCK }, { 21, 0, 1, 0, CLOSE }, { 22, 0, 1, 0, CLOSE }, { 22, 1, 0, 5, CLOSE }, { 23, 1, 1, 0, SOLID } };
+		{ 20, 2, -1, 0, ROCK }, { 21, 0, 1, 0, CLOSE }, { 22, 0, 1, 0, CLOSE }, { 22, 1, 0, 5, CLOSE }, { 23, 1, 1, 0, SOLID }, { 23, 1, 0, 0, MIRROR } };
 	for (const auto& s : S)
 		if (s.stage == stage && s.layer == layer && (s.side < 0 || s.side == side) && s.row == row)
 			return s.style;
@@ -613,6 +617,21 @@ inline void makeBeyond(int stage, std::function<uint16_t(uint32_t)> romWord, uin
 			}
 			return n;
 		};
+		// columns there that are see-through from top to bottom, whatever their hidden colours are
+		auto clear = [&](const uint8_t *p, int side) {
+			const uint16_t *book = (const uint16_t *)p;
+			for (int n = 0; n < 256; n++)
+			{
+				const int x = side ? 255 - n : n, tx = tw(x >> 1) * 2;
+				for (int y = 0; y < 256; y++)
+				{
+					const uint16_t t = book[p[2048 + tx + tw(y >> 1)] * 4 + (x & 1) * 2 + (y & 1)];
+					if (l == 0 || (l == 1 ? t >> 15 : t >> 12))
+						return n;
+				}
+			}
+			return 256;
+		};
 		for (int side = 0; side < 2; side++)
 		{
 			std::vector<int> lastCol(m.height, -1), fill(m.height, 0), end(m.height, -1);
@@ -636,7 +655,7 @@ inline void makeBeyond(int stage, std::function<uint16_t(uint32_t)> romWord, uin
 				int f = 0, n = 0;
 				for (auto& v : votes)
 					if (v.second > n) { n = v.second; f = v.first; }
-				if (fill[r] < f)
+				if (fill[r] < f && clear(tile(c, r), side) != f)	// (stage 1: two hidden colours in turn, so not flat)
 					f = 0;
 				end[r] = side ? (c + 1) * 256 - f : c * 256 + f;
 				if (stage == 18)
@@ -700,6 +719,22 @@ inline void makeBeyond(int stage, std::function<uint16_t(uint32_t)> romWord, uin
 				Beyond b { l, side, r, n, at, {}, lines, from, inner != 0 };
 				for (int i = 0; i < n; i++)
 					b.pics.push_back(k.picture(i));
+				if (stage == 0 && l == 2 && !side && r == 2 && n == 1)
+				{	// this grass moves: the game shows 8 pictures of each tile in turn. The same pieces, taken from each of them
+					std::vector<std::vector<uint8_t>> moved(8, std::vector<uint8_t>(18432));
+					for (int turn = 0; turn < 8; turn++)
+					{
+						for (int c = 0; c < 8; c++)
+							for (uint32_t i = 0; i < 18432; i += 2) { const uint16_t w = romWord(GRASS + (turn * 8 + c) * 18432 + i); memcpy(&moved[c][i], &w, 2); }
+						if (turn == 0 && memcmp(moved[0].data(), tile(0, r), 18432) != 0)
+							break;	// (not where it should be)
+						if (turn && k.load([&](int c, int) { return c >= 0 && c < 8 ? moved[c].data() : nullptr; }, r, n, at, side, cols))
+						{	// (a light wave runs through the grass)
+							k.even();
+							b.pics.push_back(k.picture(0));
+						}
+					}
+				}
 				out->push_back(std::move(b));
 				return true;
 			};

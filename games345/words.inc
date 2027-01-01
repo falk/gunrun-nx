@@ -71,12 +71,12 @@ static const std::pair<const char *, const char *> kWords[] = {
         "Go back with Backspace or the left shoulder. Replay (the ] key, or click the right stick) shows your last try "
         "and hands you the controls when it ends. You can change these buttons on the launcher's Controllers page."},
     {"rewind",
-        "Hold R or the left trigger to run the game backwards, up to about a minute. Let go and you play on from "
+        "Hold R or the left trigger to run the game backwards, up to 90 seconds. Let go and you play on from "
         "there."},
     {"rewind_countdown",
         "Gives you a countdown to get ready when you let go of rewind. Off goes straight back to the game."},
     {"fast_forward",
-        "Hold Tab or the right trigger to speed through a part you want to skip. The sound is off while you do."},
+        "Hold Tab or the right trigger to speed through a part you want to skip."},
     {"input_display", "Shows the stick and the buttons you're pressing in the corner of the picture."},
     {"speed_readout",
         "Shows how fast the game is running, in the corner. 100% is full speed, and it drops when the game slows down "
@@ -128,12 +128,6 @@ static const std::pair<const char *, const char *> kWords[] = {
     {"side_art_size", "Fit shows the whole picture. Fill covers the whole side and cuts off what doesn't fit."},
     {"side_art_picture",
         "Cover shows the same cover on both sides. Two covers puts a different one on the right, if the game has one."},
-    {"crt_output",
-        "For a real 15 kHz CRT (with CRT Emudriver on Windows, or a 15 kHz desktop). Runs full screen at the arcade's "
-        "224 lines and 59.186 Hz. Pick TV or Arcade monitor to match your screen."},
-    {"crt_display",
-        "Which of your screens is the CRT. Auto picks the one with 576 lines or fewer, or your main screen if there "
-        "isn't one."},
     {"display_borderless",
         "Full screen takes over the whole screen. Borderless window looks the same but works better with overlays, "
         "recording programs and RTX HDR. Arcade monitor modes always take over the screen."},

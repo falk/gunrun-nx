@@ -4,6 +4,7 @@
 #define MS6_HDR	
 #endif
 #include "shading.h"
+#define MS6_HALF_SIZE	// (its own xBRZ and ScaleFX)
 #include "slug_shader_list.h"
 #include "slug_shader_names.h"
 #include <memory>

@@ -11,7 +11,15 @@ namespace slug {
 // once: the file says so afterwards. true: something was written.
 template <typename Ini> bool NewButtons(const std::string &id, Ini &ini) {
     const bool xx = id == "mslugxx", six = id == "mslug6";
-    if (ini.get("buttons", "usual") == "2") return false;
+    // Select was Coin until it opened the menu. Who plays with coins and never chose a button for them keeps it.
+    bool coins = false;
+    if (!xx && ini.get("features", "coins") == "1")
+        for (const char *pad : {"gamepad1", "gamepad2"})
+            if (!ini.has(pad, "coin")) {
+                ini.set(pad, "coin", "back");
+                coins = true;
+            }
+    if (ini.get("buttons", "usual") == "2") return coins;
     ini.set("buttons", "usual", "2");
     struct Move {
         const char *name, *pad, *key, *second;
@@ -82,6 +90,28 @@ template <typename Ini> bool NewButtons(const std::string &id, Ini &ini) {
         for (const char *name : all)
             if (ini.get("keyboard1", name) == move.second) key = "none";
         ini.set("keyboard2", move.name, key);
+    }
+    return true;
+}
+
+// The hotkeys had fixed keys until they got rows of their own on the Controllers page, and the file said "none" for the
+// save states'. Once: each gets the key it had, unless something else is on that key.
+template <typename Ini> bool HotKeys(Ini &ini) {
+    if (ini.get("buttons", "hotkeys") == "1") return false;
+    ini.set("buttons", "hotkeys", "1");
+    static const char *const hot[][2] = {{"state_save", "F5"}, {"state_load", "F9"}, {"state_slot_prev", "F6"},
+        {"state_slot_next", "F7"}, {"pause", "P"}, {"step", "O"}, {"slower", "-"}, {"faster", "="}, {"run_record", "F8"},
+        {"screenshot", "F12"}, {"test", "F2"}, {"service", "F3"}};
+    static const char *const all[] = {"up", "down", "left", "right", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8",
+        "start", "coin", "rewind", "point_back", "point_set", "fast_forward", "point_replay", "rapid", "state_save",
+        "state_load", "state_slot_prev", "state_slot_next", "quit"};
+    for (const auto &one : hot) {
+        const std::string now = ini.get("keyboard1", one[0]);
+        if (!now.empty() && now != "none") continue; // (the player's own)
+        bool free = true;
+        for (const char *name : all)
+            for (const char *who : {"keyboard1", "keyboard2"}) free = free && ini.get(who, name) != one[1];
+        ini.set("keyboard1", one[0], free ? one[1] : "none");
     }
     return true;
 }

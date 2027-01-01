@@ -226,6 +226,8 @@ void ssg_engine::output(output_data &output)
 
 		// convert to amplitude
 		output.data[chan] = s_amplitudes[volume];
+		if (m_levels != nullptr)
+			output.data[chan] = output.data[chan] * m_levels[chan] / 256;
 	}
 }
 

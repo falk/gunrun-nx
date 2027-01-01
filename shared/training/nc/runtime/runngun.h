@@ -18,6 +18,8 @@ namespace neogecomp::runngun {
 struct Facts {
     // Stage names in order (shown under Start at stage after "Off", 0-based)
     std::vector<std::string> stages;
+    // Each stage's boss by name, for a Boss Rush against one
+    std::vector<std::string> bosses;
     // Called when the board starts (puts the game's hooks on its 68000, e.g. stage selection)
     void (*start)(Board &b) = nullptr;
     // Stage currently played (0 = first), or -1 when not in a stage
@@ -56,6 +58,8 @@ struct Facts {
     // Hit boxes (all kinds the game reports, with bitmask `boxKinds` of 1u << HitBox::Kind)
     void (*boxes)(const Board &b, std::vector<HitBox> &out) = nullptr;
     unsigned boxKinds = 0;
+    // The Debug page: which game's switches (slug_debug.h), or 0
+    char makers = 0;
     // Score attack: player 1's score as shown on screen (decimal)
     uint32_t (*score)(const Board &b) = nullptr;
 };
@@ -65,9 +69,11 @@ Game MakeGame(const Facts &facts);
 // Queryable from a game's CPU hooks (games/<id>/src):
 //   TargetStage(b)  : 0-based stage chosen by Start at stage (or Begin at the stage), or -1 when Off or in Score attack
 //   InScoreAttack(b): true while a Score attack run is active
+//   InBossRush(b)   : true while a Boss Rush is
 //   Protected(b)    : true while the player should be kept out of harm (Invincibility on, or running unseen to boss)
 int TargetStage(const Board &b);
 bool InScoreAttack(const Board &b);
+bool InBossRush(const Board &b);
 bool Protected(const Board &b);
 //   SkippingTo(b)   : the place (Facts::points, 0-based) the stage is being run on to, unseen, or -1
 //   PointAhead(b)   : true while that goes on, and before a stage that is to be run on to one has begun

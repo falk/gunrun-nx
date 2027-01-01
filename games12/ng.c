@@ -12,6 +12,7 @@
  * A word that is not a button is a debug command (`save`, `load`, or one
  * of the game's ng_debug_item_t tokens) and runs once, on that frame.
  */
+#include "../shared/slug_music12.h"
 #include "ng_internal.h"
 #include "60/fps60.h"
 #include <neogeorecomp/bus.h>
@@ -36,8 +37,10 @@ int64_t ng_frame_start;
 #define GAME_NAME "mslug"
 int ym2610_snapshot(FILE *, int);
 extern unsigned ms1_program(uint8_t **); // In ms1game.c: what it changes of the program while it runs
-#define OWN_SAVE(f) 1
-#define OWN_LOAD(f) (void)0
+extern int ms1_save_ground(FILE *);
+extern void ms1_load_ground(FILE *);
+#define OWN_SAVE(f) ms1_save_ground(f)
+#define OWN_LOAD(f) ms1_load_ground(f)
 #elif SLUG_GAME == SLUG_MSX
 #define GAME_NAME "mslugx"
 extern int x_save(FILE *);
@@ -756,6 +759,10 @@ int ng_main(int argc, char **argv, const ng_game_t *game,
         _putenv("MSLUG_RAW=0");
         _putenv(timing ? "MSLUG_OPTIMIZED=1" : "MSLUG_OPTIMIZED=0");
     }
+#ifdef SLUG_INTERPRETED
+    /* Full width needs the translated code: without it, it's Widescreen. */
+    _putenv("MSLUG_EXTENDED=0");
+#endif
     if (o.input && load_script(o.input)) return 1;
     /* The window's saved settings; the command line wins. Headless runs
      * never read them, so they behave the same everywhere. */
@@ -906,12 +913,17 @@ int ng_main(int argc, char **argv, const ng_game_t *game,
             OWN_FRAME();
             run_frame();
             heard = audio_take_samples(samples, 4096);
+            slug_music_mix(samples, heard, NG_AUDIO_RATE);
             slug_train_after(&in);
             cap12_after(&in, s_fb, samples, heard);
             qol_after(s_fb);
         } else
             qol_still(); // No frame was run
-        if (!slug_train_quiet()) platform_audio(samples, heard);
+        {
+            extern long window_audio_waiting(void);
+            heard = slug_train_sound(samples, heard, 4096, ran, window_audio_waiting());
+        }
+        if (!slug_train_quiet() || slug_train_loud()) platform_audio(samples, heard);
         if (ran)
             lag_after(&in, slug_train_quiet());
         else
@@ -933,5 +945,10 @@ int ng_main(int argc, char **argv, const ng_game_t *game,
     platform_shutdown();
     video_shutdown();
     audio_shutdown();
-    return slug_train_exit(0) ? slug_train_exit(0) : window_wants_restart() ? 77 : 0;
+    const int code = slug_train_exit(0) ? slug_train_exit(0) : window_wants_restart() ? 77 : 0;
+#ifdef __ANDROID__
+    extern void window_tell_end(int code);
+    window_tell_end(code);
+#endif
+    return code;
 }

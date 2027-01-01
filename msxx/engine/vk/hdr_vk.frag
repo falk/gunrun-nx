@@ -19,7 +19,8 @@ vec3 plain(vec3 c) { return to2020(pow(clamp(c, 0, 1), vec3(2.2))) * look.x; }
 vec3 game(vec3 c) {
   vec3 lin = pow(clamp(c, 0, 1), vec3(look.w));
   float luma = dot(lin, vec3(0.2126, 0.7152, 0.0722));
-  lin *= luma > 0.5 ? (curve.y + luma * curve.x / (curve.x - luma)) / luma : 1 / (1 - luma);
+  float s = clamp((luma - 0.35) / 0.65, 0, 1); // (subtle)
+  lin *= curve.x < 0.0 ? 1.0 + (-curve.x - 1.0) * s * s : luma > 0.5 ? (curve.y + luma * curve.x / (curve.x - luma)) / luma : 1 / (1 - luma);
   vec3 nits = max(curve.z > 0 ? toWide(lin) : to2020(lin), vec3(0)) * look.y;
   float most = max(nits.r, max(nits.g, nits.b));
   return most > look.z ? nits * (look.z / most) : nits;

@@ -34,6 +34,9 @@ int deck_dir(void) {
     char given[PATH_MAX];
     uint32_t size = sizeof given;
     if (_NSGetExecutablePath(given, &size) || !realpath(given, exe)) return -1;
+    // In an app of its own (tools/mac_app.py), it is the folder that app is in.
+    char *app = strstr(exe, ".app/Contents/MacOS/");
+    if (app) *app = 0;
 #else
     ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     if (n <= 0) return -1;

@@ -6,8 +6,10 @@
 #include "slug_menu.h"
 
 #include "button_panel.h"
+#include "menu_buttons.h"
 #include "../launcher/port/bindings.h"
 
+#include <utility>
 #include <cctype>
 #include <algorithm>
 #include <cstdlib>
@@ -69,13 +71,15 @@ SDL_GamepadAxis SDLCALL SDL_GetGamepadAxisFromString(const char *name) {
 float SDLCALL SDL_GetWindowPixelDensity(SDL_Window *) { return 1.0f; }
 }
 
+extern "C" int slug_train_option_get(const char *name);
+
 namespace {
 constexpr int kOurs = 10, kPlayers = 2; // The ten actions these games have
 recomp::sdl::ButtonSetup setup;
 Uint32 asked = 0; // Reset buttons, pressed once: when
 int shownW = 0, shownH = 0;
 bool toolsChanged = false;
-std::string tools[5][2][2]; // The training tools' inputs: slug_bind
+std::string tools[SLUG_BINDS][2][2]; // The training tools' and the save states' inputs: slug_bind
 
 // As 3, 4 and 5 name them
 const port::BoundTable &Table() { return port::MakeBoundTable(kPlayers, "Shot|Jump|Bomb|D"); }
@@ -213,8 +217,8 @@ std::vector<std::string> Identities(char (*guid)[33], int connected) {
 }
 
 void Tools(const recomp::Bindings &b) {
-    static constexpr const char *const name[5] = {"rewind", "point_back", "point_set", "fast_forward", "point_replay"};
-    for (int t = 0; t < 5; t++) {
+    static constexpr const char *const name[SLUG_BINDS] = {SLUG_BIND_NAMES};
+    for (int t = 0; t < SLUG_BINDS; t++) {
         const int a = recomp::ActionNamed(Table().table, name[t]);
         for (int p = 0; p < kPlayers; p++) {
             tools[t][0][p] = recomp::KeyText(b.key[p][a]);
@@ -227,6 +231,7 @@ void Tools(const recomp::Bindings &b) {
 void Said(recomp::sdl::ButtonSetup::Result result) {
     using Result = recomp::sdl::ButtonSetup::Result;
     if (result != Result::Done) {
+        if (result == Result::Cancelled) slug_menu_note("Your buttons are as they were.");
         return;
     }
     const recomp::BindTable &table = Table().table;
@@ -263,6 +268,8 @@ void Said(recomp::sdl::ButtonSetup::Result result) {
     slug_menu_note(changed.empty() ? "Your buttons are as they were." : "Your buttons are set.");
 }
 
+void Panel(int only);
+
 void Event(const SDL_Event &event) {
     const recomp::sdl::MenuPlace place{0, 0, static_cast<float>(shownW), static_cast<float>(shownH), shownW, shownH, 0};
     Said(setup.Event(event, nullptr, &place));
@@ -288,7 +295,32 @@ void slug_pads_players(char (*guid)[33], int connected, const int *at, int seats
     out[1] = seat[1];
 }
 
-void slug_buttons_start(void) {
+int slug_buttons_free(void) { return slug_option_get(SO_OPERATOR + SLUG_OP_coins) <= 0; }
+
+int slug_buttons_select(int player) {
+    static const bool chosen = recomp::MenuButtonsFromEnvironment() != recomp::MenuButtons::Chord;
+    if (!chosen || player < 0 || player >= kPlayers) return 0;
+    static bool known = false; // (the practice tools' buttons are filled in when they change: here from the start)
+    if (!std::exchange(known, true) && !toolsChanged) {
+        Tools(Kept());
+        toolsChanged = false;
+    }
+    const recomp::PadInput back{SDL_GAMEPAD_BUTTON_BACK, -1};
+    for (int a = 0; a < kOurs; a++) {
+        if (recomp::PadFromText(slug_pad_get(player, a)) == back && (a != kOurs - 1 || !slug_buttons_free())) return 0;
+    }
+    for (int t = 0; t < SLUG_BINDS; t++) {
+        if (recomp::PadFromText(tools[t][1][player]) == back) return 0;
+    }
+    return 1;
+}
+
+void slug_buttons_coin(void) { Panel(kOurs - 1); }
+void slug_buttons_start(void) { Panel(-1); }
+}
+
+namespace {
+void Panel(int only) {
     const port::BoundTable &table = Table();
     std::vector<std::string> names, labels;
     std::vector<int> buttons;
@@ -303,17 +335,40 @@ void slug_buttons_start(void) {
     const int ways[4] = {0, 1, 2, 3};
     const recomp::Bindings b = Now();
     setup.Start(
-        recomp::sdl::SixButtonSteps(names, labels, ways, buttons, 8, 9), kPlayers,
+        recomp::sdl::SixButtonSteps(names, labels, ways, buttons, 8, only < 0 && slug_buttons_free() ? -1 : 9), kPlayers,
         [](SDL_JoystickID pad) { return slug_pad_player(static_cast<int>(pad)); },
         [b](int player, bool gamepad, int action) {
             return gamepad ? recomp::sdl::PanelInput{b.pad[player][action].button, b.pad[player][action].axis,
                                  SDL_SCANCODE_UNKNOWN}
                            : recomp::sdl::PanelInput{-1, -1, b.key[player][action]};
         },
-        recomp::sdl::PanelLayout{port::kButtons, 1});
+        recomp::sdl::PanelLayout{port::kButtons, 1}, only);
 }
+} // namespace
+
+extern "C" {
 
 int slug_buttons_open(void) { return setup.IsOpen(); }
+
+// The first time, as the game starts, only sees what the file says (it was read already)
+void slug_buttons_again(void) {
+    static recomp::Bindings was;
+    static bool seen = false;
+    if (setup.IsOpen() || Settings().empty()) return;
+    const recomp::Bindings now = Kept();
+    bool changed = false;
+    for (int p = 0; seen && p < kPlayers; p++) {
+        for (int a = 0; a < Table().table.count; a++) {
+            const bool key = now.key[p][a] != was.key[p][a], pad = now.pad[p][a] != was.pad[p][a];
+            if (key && a < kOurs) slug_key_set(p, a, now.key[p][a]);
+            if (pad && a < kOurs) slug_pad_set(p, a, recomp::PadText(now.pad[p][a]).c_str());
+            changed |= key || pad;
+        }
+    }
+    if (changed) Tools(now);
+    was = now;
+    seen = true;
+}
 
 void slug_buttons_event(int what, int pad, int which, int value) {
     SDL_Event event{};

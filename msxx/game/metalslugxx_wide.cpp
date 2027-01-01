@@ -88,6 +88,14 @@ void msxx_wide_double_width_f(PPCRegister& reg) {
   if (Wide()) reg.f64 = 2 * Width();
 }
 
+// The game reads its finished picture a little too far up and to the left, so the first line and column would come from the
+// opposite edges. The next quad, the final one, reads it this much further on.
+static int g_texel_u = 0, g_texel_v = 0;  // of 640 x 480
+void msxx_wide_present_texels(int u, int v) {
+  g_texel_u = u;
+  g_texel_v = v;
+}
+
 // Final quad (called from msxx_force_integer_playfield_scale): exactly 3x, 8 px over each edge (the game samples half a pixel to the left and the texture wraps).
 void msxx_wide_present_rect(PPCRegister& left, PPCRegister& top, PPCRegister& right,
                             PPCRegister& bottom) {
@@ -95,6 +103,7 @@ void msxx_wide_present_rect(PPCRegister& left, PPCRegister& top, PPCRegister& ri
   right.f64 = 640.0 + Width() * 1.5;
   top.f64 = 0.0;
   bottom.f64 = 720.0;
+  msxx_wide_present_texels(0, 1);
 }
 
 // 0x823F8570: rectangle handed to the demo logo overlay; it stays over the original middle.
@@ -119,6 +128,14 @@ void msxx_wide_end_vertices(PPCRegister& device) {
     for (uint32_t o = 0; o < bytes; o += 4) t += (o % stride ? " " : " | ") + std::to_string(RF(first + o));
     static std::set<std::string> seen;
     if (seen.size() < 200 && seen.insert(t).second) REXLOG_INFO("quad stride {}:{}", stride, t);
+  }
+  if (g_texel_v) {
+    if (first && stride == 24 && bytes == 72)
+      for (uint32_t o = 0; o + stride <= bytes; o += stride) {
+        WF(first + o + 16, RF(first + o + 16) + g_texel_u / 640.0f);
+        WF(first + o + 20, RF(first + o + 20) + g_texel_v / 480.0f);
+      }
+    g_texel_u = g_texel_v = 0;
   }
   if (!g_scene) {
     // 16:10: the brick wall behind the console's menu pages has their logo close to its right edge. The wall alone moves 40 px to the left.

@@ -5,7 +5,9 @@
 // memory (`sides` in tools/sections.py), which is copied as it is; what owns memory of its own (the maps' cells) is
 // copied by name.
 #include <cstdio>
+#include <algorithm>
 #include <cstdlib>
+#include <cstring>
 extern "C" {     // __thread: no wrapper round it. slug_tls_lo.c, slug_keep_lo.c and their ends
 #ifdef __APPLE__ // As on Linux; the linker names the ends itself: tools/mac.py
 extern char slug_tls_lo[16] __asm("section$start$__DATA$slugtls"), slug_tls_hi[16] __asm("section$end$__DATA$slugtls");
@@ -36,7 +38,9 @@ struct Moment {
     std::vector<uint16_t> palette;
     std::vector<char> on;
     std::vector<uint32_t> shown;
-    bool held = false, full = false;
+    bool held = false, full = false, lean = false;
+    uint64_t samples = 0;
+    int slots = 0;
 };
 
 Moment moments[6];              // NeoGeo's five kept moments, and the input lag readout's
@@ -64,6 +68,39 @@ template <class F> void programBytes(F &&at) {
 size_t length(const char *lo, const char *hi) { return size_t(hi - lo); }
 
 bool wide() { return width() != 320; }
+
+// For a moment that a whole frame follows once it is put back, what every picture makes anew is left out. The
+// readout's (5) is put back under a picture already made: all of it is kept.
+template <class F> void stretch(F &&copy) { // (from, to): the pieces of the thread's stretch that are kept
+    const struct Gap {
+        const void *at;
+        size_t n;
+    } gaps[] = {{&edge, sizeof edge}, {streams.ring[0].index, sizeof streams.ring[0].index},
+        {streams.ring[1].index, sizeof streams.ring[1].index}, {streams.ring[2].index, sizeof streams.ring[2].index},
+        {streams.overlay, sizeof streams.overlay}, {maps::fixm, sizeof maps::fixm},
+        {fxedge::rgb, sizeof fxedge::rgb}, {fxedge::pri, sizeof fxedge::pri}, {fxedge::live, sizeof fxedge::live},
+        {fxedge::soft, sizeof fxedge::soft}, {fxedge::under, sizeof fxedge::under},
+        {fxedge::underPri, sizeof fxedge::underPri},
+#if defined(MARGIN_GAME) && MARGIN_GAME != 3
+        {margin::spin::rgb, sizeof margin::spin::rgb}};
+#else
+        {spin::rgb, sizeof spin::rgb}, {howto::rgb, sizeof howto::rgb},
+        {howto::dark, sizeof howto::dark}, {howto::lit, sizeof howto::lit}, {howto::dim, sizeof howto::dim}};
+#endif
+    std::pair<size_t, size_t> out[std::size(gaps)];
+    const size_t all = length(slug_tls_lo, slug_tls_hi);
+    for (size_t i = 0; i < std::size(gaps); i++) {
+        const size_t from = size_t(static_cast<const char *>(gaps[i].at) - slug_tls_lo);
+        out[i] = from < all ? std::pair{from, from + gaps[i].n} : std::pair{all, all};
+    }
+    std::sort(std::begin(out), std::end(out));
+    size_t at = 0;
+    for (const auto &[from, to] : out) {
+        if (from > at) copy(at, from);
+        at = std::max(at, to);
+    }
+    if (all > at) copy(at, all);
+}
 } // namespace
 
 // The variables are where they should be? (else nothing may run ahead: said once)
@@ -100,12 +137,37 @@ void slugKeep(int which, const std::vector<uint8_t> &program) {
     // the end
     const char *actors = reinterpret_cast<const char *>(&trims::current());
     if (streams.palette.empty()) streams.palette.resize(H * 4096);
-    moment.palette = streams.palette;
-    moment.tls.assign(slug_tls_lo, slug_tls_hi);
+    moment.lean = which != 5;
+    if (moment.lean) {
+        moment.tls.resize(length(slug_tls_lo, slug_tls_hi));
+        stretch([&](size_t from, size_t to) { std::memcpy(&moment.tls[from], slug_tls_lo + from, to - from); });
+    } else {
+        moment.palette = streams.palette;
+        moment.tls.assign(slug_tls_lo, slug_tls_hi);
+    }
     moment.data.assign(lag_bss_lo, lag_bss_hi);
-    moment.actors.assign(actors, actors + sizeof(trims::Actors));
     if (!moment.fill) moment.fill = std::make_unique<maps::Fill>();
-    *moment.fill = maps::fill;
+    if (moment.lean) {
+        // Of the strips seen nothing (each picture begins them anew), of the samples those there are
+        const auto &now = trims::current();
+        moment.actors.resize(sizeof(trims::Actors));
+        auto &to = *reinterpret_cast<trims::Actors *>(moment.actors.data());
+        to.frame = now.frame;
+        to.used = now.used;
+        std::memcpy(&to.good, &now.good, 4 * sizeof(int));
+        if (!moment.samples || moment.samples != now.local.stamp) {
+            int k = 0;
+            while (k < trims::cap && now.local.slots[k].repeats.load(std::memory_order_relaxed)) k++;
+            std::memcpy(static_cast<void *>(to.local.slots), now.local.slots, k * sizeof(trims::Sample));
+            moment.slots = k;
+            moment.samples = now.local.stamp;
+        }
+        maps::copy(*moment.fill, maps::fill);
+    } else {
+        moment.samples = 0;
+        moment.actors.assign(actors, actors + sizeof(trims::Actors));
+        *moment.fill = maps::fill;
+    }
     moment.program.clear();
     programBytes([&](uint32_t a, int n) {
         if (a + n <= program.size())
@@ -123,11 +185,31 @@ void slugPut(int which, std::vector<uint8_t> &program) {
     if (!wide() || !moment.full) return;
     if (which == 2) aheadNow = false;
     // In place: the thread's own stretch, whose length never changes
-    std::memcpy(slug_tls_lo, moment.tls.data(), moment.tls.size()); // The palette's memory is never made anew: slugKeep
-    std::copy(moment.palette.begin(), moment.palette.end(), streams.palette.begin());
+    if (moment.lean)
+        stretch([&](size_t from, size_t to) { std::memcpy(slug_tls_lo + from, &moment.tls[from], to - from); });
+    else {
+        std::memcpy(slug_tls_lo, moment.tls.data(), moment.tls.size()); // The palette's memory is never made anew: slugKeep
+        std::copy(moment.palette.begin(), moment.palette.end(), streams.palette.begin());
+    }
     std::memcpy(lag_bss_lo, moment.data.data(), moment.data.size());
-    std::memcpy(static_cast<void *>(&trims::current()), moment.actors.data(), moment.actors.size());
-    maps::fill = *moment.fill;
+    if (moment.lean) {
+        const auto &from = *reinterpret_cast<const trims::Actors *>(moment.actors.data());
+        auto &now = trims::current();
+        now.frame = from.frame;
+        now.used = from.used;
+        std::memcpy(&now.good, &from.good, 4 * sizeof(int));
+        for (auto &strip : now.strip) strip.stamp = -1; // None of a picture that has not been
+        if (!moment.samples || now.local.stamp != moment.samples) {
+            std::memcpy(static_cast<void *>(now.local.slots), from.local.slots, moment.slots * sizeof(trims::Sample));
+            for (int k = moment.slots; k < trims::cap && now.local.slots[k].repeats.load(std::memory_order_relaxed); k++)
+                now.local.slots[k].repeats.store(0, std::memory_order_relaxed);
+            now.local.stamp = moment.samples;
+        }
+        maps::copy(maps::fill, *moment.fill);
+    } else {
+        std::memcpy(static_cast<void *>(&trims::current()), moment.actors.data(), moment.actors.size());
+        maps::fill = *moment.fill;
+    }
     size_t i = 0;
     programBytes([&](uint32_t a, int n) {
         if (a + n > program.size()) return;

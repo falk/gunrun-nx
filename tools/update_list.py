@@ -2,7 +2,7 @@
 
     python tools/update_list.py GunRun-v1.0.3-Windows-x64.zip GunRun-v1.0.3-Linux-x64.tar.gz
 
-makes update-windows-x64.txt and update-linux-x86_64.txt (and from GunRun-v1.0.3-macOS-arm64.zip and -macOS-x86_64.zip,
+makes update-windows-x64.txt and update-linux-x86_64.txt (from GunRun-v1.0.6-Linux-arm64.tar.gz update-linux-arm64.txt; and from GunRun-v1.0.3-macOS-arm64.zip and -macOS-x86_64.zip,
 which have GunRun.app at their top, update-macos-arm64.txt and update-macos-x86_64.txt). They go into the same release as the downloads. A release
 without them isn't offered by the update checker. (The format: launcher/recomp-common/launcher/src/update.h)
 """
@@ -37,7 +37,7 @@ def files_of(archive):
 
 def write_list(archive):
     mac = re.search(r'-macOS-(arm64|x86_64)\.zip$', archive.name)
-    platform = f'macos-{mac.group(1)}' if mac else 'windows-x64' if archive.suffix == '.zip' else 'linux-x86_64'
+    platform = f'macos-{mac.group(1)}' if mac else 'windows-x64' if archive.suffix == '.zip' else 'linux-arm64' if '-Linux-arm64' in archive.name else 'linux-x86_64'
     version = re.search(r'-v([0-9][^-]*)-', archive.name).group(1)
     data = archive.read_bytes()
     entries, tops = [], set()

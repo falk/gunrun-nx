@@ -16,11 +16,15 @@ void qol_lost(void);                /* The game is somewhere else now: a save lo
 int qol_state_write(FILE *f);       /* neogeo.c's: the game as a save file has it */
 const char *qol_state_file(void);   /* neogeo.c's: the autosave's file */
 /* The window's */
+void qol_leaves(const uint32_t *fb); /* Android takes the app away, perhaps for good: Autosave, written when it returns */
 int qol_pauses(void);
 int qol_mutes(void);
 int qol_esc_quits(void);
 int qol_vsync(void);
+int qol_calm(void); /* video.c's: Screen flashes is Off */
+int qol_no_credits(void); /* video.c's: Show credits is Off */
 extern void (*slug_fps60)(int); /* The player's switch for 60fps (fps60.c); none: this game does not have it */
+int qol_music(void); /* slug_music12.cpp's: Custom soundtrack as it is set */
 int qol_fps60(void);
 void qol_fps60_set(int on);
 void qol_sound(
@@ -29,5 +33,7 @@ void qol_shake(int player, int strength);            /* window.c's: both motors,
 int qol_behind(void);                                /* window.c's: another window is in front, from its first moment */
 #ifdef __cplusplus
 }
+#include <filesystem>
+std::filesystem::path qol_music_folder(); /* The game's soundtrack folder, beside its settings */
 #endif
 #endif

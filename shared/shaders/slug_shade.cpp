@@ -8,6 +8,9 @@
 
 #include "hud.h"
 #include "slug_display_names.h"
+#include "../slug_boss.h"
+#include "../slug_crt.h"
+#include "../training/slug_attack.h"
 #include "slug_shade.h"
 #include "../slug_tabs.h"
 extern "C" { // slug_lag12.h
@@ -16,12 +19,15 @@ const char *lag_words(void);
 const char *lag_note(void);
 extern int lag_speed_wanted;
 extern int ng_screen_w;
+void window_add_border(void); // (window.c, for the app)
 }
 #include "slug_shader_menu.h"
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
+
+extern "C" const slugboss::Look &SlugBoss(); // slug_qol12.cpp
 
 using namespace neogecomp;
 
@@ -71,6 +77,9 @@ ShaderList &Shaders() {
         list.Read(display.path);
         display.border.Read(display.path);
         list.border = &display.border;
+#ifdef __ANDROID__
+        list.addBorder = window_add_border;
+#endif
         list.hdr.window = [] { return port::Shading::Native(shown); };
         if (!display.path.empty()) {
             recomp::Ini ini(display.path);
@@ -144,10 +153,15 @@ void shade_attributes(int on) {
         SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
         SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
         SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
+#ifdef __ANDROID__
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
     }
 }
 
-int shade_wanted(void) { return Shaders().hdr.Use() ? 2 : !Shaders().Wanted() ? 0 : Shaders().Vulkan() ? 3 : 1; }
+int shade_wanted(void) { return slug_crt_on() ? 0 : Shaders().hdr.Use() ? 2 : !Shaders().Wanted() ? 0 : Shaders().Vulkan() ? 3 : 1; }
 
 int shade_lines(void) {
     std::string why;
@@ -268,7 +282,7 @@ int shade_show_window(const uint32_t *pixels, int w, int h) {
 // ---- Integer scale, FPS counter and Border
 int display_width(void) {
     Shaders();
-    return ng_screen_w != 320 ? ng_screen_w : display.values[2] ? 320 : 304;
+    return ng_screen_w != 320 ? ng_screen_w : display.values[2] || slug_crt_on() ? 320 : 304;
 }
 
 const uint32_t *display_crop(const uint32_t *argb, int *w) {
@@ -300,6 +314,10 @@ void shade_overlay(const uint32_t *rgba, int w, int h) {
 
 void display_place(int ow, int oh, int w, int stretch, SDL_Rect *at) {
     Shaders();
+    if (slug_crt_on()) {
+        slug_crt_place(ow, oh, 224, &at->x, &at->y, &at->w, &at->h);
+        return;
+    }
     const bool wide = w == 360 || w == 400;
     const int aw = wide ? 16 : 4, ah = w == 400 ? 9 : w == 360 ? 10 : 3; // 4:3: the cabinet's shape
     const bool integer = display.values[0] != 0; // As in 3, 4 and 5: the place is in games345/main.cpp
@@ -329,6 +347,10 @@ static bool layerNew = false; // Not given by display_layer yet
 const uint32_t *display_layer(const SDL_Rect *at, int ow, int oh, int cut, int *changed) {
     Shaders();
     Border &border = display.border;
+    if (slug_crt_on()) {
+        *changed = 0;
+        return nullptr;
+    }
     layerNew |= border.Frame(static_cast<float>(at->x), static_cast<float>(at->y), static_cast<float>(at->w),
         static_cast<float>(at->h), ow, oh, cut != 0);
     *changed = layerNew;
@@ -336,13 +358,18 @@ const uint32_t *display_layer(const SDL_Rect *at, int ow, int oh, int cut, int *
     return border.pixels.empty() ? nullptr : border.pixels.data();
 }
 
+int display_from, display_to;
+static bool wordsMissed; // The renderer's own texture wasn't kept up: a shader had the words
+
 const uint32_t *display_words(int screen, int *w, int *h, int *changed) {
     Shaders();
     *changed = 0;
     const char *const lag = lag_words(); // The input lag readout: slug_lag12.cpp
     const char *const note = lag_note(); // An option turned itself down
     lag_speed_wanted = display.values[1] == 2;
-    if (!display.values[1] && !lag && !note) {
+    const std::string clock = slugattack::Clock();
+    const slugboss::Look &boss = SlugBoss();
+    if (!display.values[1] && !lag && !note && clock.empty() && !boss.fight) {
         display.from = 0;
         return nullptr;
     }
@@ -358,16 +385,30 @@ const uint32_t *display_words(int screen, int *w, int *h, int *changed) {
     *w = screen * port::Hud::kScale;
     *h = (screen == 400 || screen == 360 ? 225 : 224) * port::Hud::kScale;
     display.hud.Begin(*w, *h);
+    slugboss::DrawBar(boss, [w, h](float x0, float y0, float x1, float y1, uint32_t fill, uint32_t edge) {
+        const float across = static_cast<float>(*w), down = static_cast<float>(*h);
+        display.hud.Mark(static_cast<int>(x0 * across), static_cast<int>(y0 * down), static_cast<int>(x1 * across),
+            static_cast<int>(y1 * down), fill, edge);
+    }, [](float x, float y, const char *words) { display.hud.Text(x, y, 0, words); });
     if (display.values[1]) {
         display.hud.Text(0.985f, 0.015f, 1, slug::SpeedWords(display.values[1], display.rate, lag_late()));
     }
     if (lag) {
         display.hud.Line(lag);
     }
+    if (!clock.empty()) {
+        display.hud.Text(0.985f, slugtimer::kPlace, 1, clock, slugattack::ClockColor());
+    }
     if (note) {
         display.hud.Note(note);
     }
     *changed = display.hud.Changed();
+    display_from = display.hud.changedFrom, display_to = display.hud.changedTo;
+    if (shading) {
+        wordsMissed |= *changed != 0;
+    } else if (wordsMissed) {
+        display_from = 0, display_to = *h, *changed = 1, wordsMissed = false;
+    }
     if (static const char *const shot = std::getenv("SLUG_WORDS_SHOT");
         shot && *changed) { // A check's: the words as last drawn: width, height, ARGB
         if (std::FILE *file = std::fopen(shot, "wb")) {

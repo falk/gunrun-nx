@@ -21,7 +21,7 @@ namespace port {
 inline constexpr uint32_t kToolRewind = 1u << 10, kToolPointBack = 1u << 11, kToolPointSet = 1u << 12,
                           kToolFast = 1u << 13, kToolReplay = 1u << 14;
 inline constexpr uint32_t kToolMomentFrames = 6; // A moment of the timeline every tenth of a second
-inline constexpr int kFastForwardTimes = 6;      // next += fast ? frameTime / 6 : ...
+inline constexpr int kFastForwardTimes[] = {6, 2, 3, 4, 8}; // Fast forward speed's choices
 
 template <class Controls> struct TrainingTools {
     uint32_t toolsBefore = 0, rewindHeld = 0, rewoundMoments = 0;
@@ -30,6 +30,7 @@ template <class Controls> struct TrainingTools {
     std::vector<Controls> attempt, replay;
     size_t replayAt = 0;
     bool replaying = false;
+    bool heard = false; // Rewind has its sound (slug_fast_sound.h): what waits to be played stays
 
     // The countdown after rewind, asked before the tools are read: whole seconds still to wait (0: none; the game
     // runs). Any of the training tools' buttons pressed in it ends it.
@@ -118,7 +119,7 @@ template <class Controls> struct TrainingTools {
             char words[48];
             snprintf(words, sizeof words, "REWIND  -%.1f s", rewoundMoments * kToolMomentFrames / 60.0);
             hw.Note(words, 2);
-            hw.ClearAudio();
+            if (!heard) hw.ClearAudio();
         } else {
             constexpr int kRewindCountdownSeconds[] = {0, 1, 3, 5};
             const int seconds =

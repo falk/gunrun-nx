@@ -9,9 +9,10 @@ namespace six {
 inline std::vector<recomp::FeatureInfo> Settings(const std::vector<recomp::FeatureInfo> &others) {
     const unsigned flags = recomp::kFeatureLauncher;
     std::vector<recomp::FeatureInfo> all;
-    for (const char *name : {"shape", "area", "picture", "difficulty", "lives", "volume", "continues", "play_time",
-             "coins", "blood", "demo_sound", "game_language", "boot", "integer_scale", "pause_unfocused", "autosave", "esc_quits",
-             "mute_unfocused", "rapid_fire", "hdr", "shader", "vsync", "late_reading", "early_frame", "input_lag"})
+    for (const char *name : {"shape", "area", "picture", "difficulty", "lives", "volume", "music_volume", "effects_volume", "continues", "play_time",
+             "coins", "blood", "demo_sound", "show_credits", "game_language", "boot", "integer_scale", "pause_unfocused", "autosave", "esc_quits",
+             "mute_unfocused", "custom_soundtrack", "rapid_fire", "hdr", "shader", "vsync", "late_reading", "early_frame", "input_lag",
+             "crt_output", "crt_monitor", "crt_display", "boss_health"})
         for (const recomp::FeatureInfo &setting : others)
             if (setting.name == name) all.push_back(setting);
     all.push_back({"black_bars", "Display", "Arcade black bars",
@@ -21,7 +22,7 @@ inline std::vector<recomp::FeatureInfo> Settings(const std::vector<recomp::Featu
     all.push_back({"brighter_picture", "Display", "Brighter picture",
         "Matches the brightness of the Neo Geo games. Off shows the picture as dark as Metal Slug 6 originally is.",
         flags, {"On", "Off"}});
-    all.push_back({"fps60", "Display", "60fps (experimental)",
+    all.push_back({"fps60", "Display", "60fps",
         "Draws an extra picture between every two of the game's own, so everything moves more smoothly. The game "
         "itself doesn't change. It adds 1/60 of a second of input lag, and you may see glitches. Turns the options "
         "under Less input lag off.",
@@ -35,6 +36,10 @@ inline std::vector<recomp::FeatureInfo> Settings(const std::vector<recomp::Featu
     // 6 has a rumble setting of its own, with two choices.
     all.push_back({"rumble", "Controls", "Controller rumble",
         "Shakes your controller when you fire and when you get hit.", flags, {"Off", "On"}});
+    all.push_back({"screen_flashes", "Display", "Screen flashes",
+        "The white flashes that fill the screen, for example when you choose your soldier. Turn them off if they "
+        "bother your eyes. Smaller flashes, like the ones on enemies you hit, stay.",
+        flags, {"On", "Off"}});
     all.push_back({"mode", "Game", "Mode",
         "The mode Pick a mission starts in. Easy gives you a Heavy Machine Gun that never runs out, and other weapons "
         "come with twice the ammo. Some enemies also attack less. Easy ends after Mission 4, unless you pick Mission "
@@ -63,7 +68,7 @@ inline std::vector<recomp::FeatureInfo> Settings(const std::vector<recomp::Featu
                 "Shows the input lag at the bottom of the picture: the total, how many frames the game takes to react, "
                 "and how long this program takes. Your screen adds a little on top of that.";
         if (setting.name == "rapid_fire")
-            setting.description = "Hold the shoot button to keep firing. Slugs stay as they are.";
+            setting.description = "Hold the shoot button to keep firing.";
     }
     return all;
 }
@@ -71,7 +76,7 @@ inline std::vector<recomp::FeatureInfo> Settings(const std::vector<recomp::Featu
 inline int Run(const std::string &id, const fs::path &engine, const fs::path &rom, const fs::path &folder, bool &full,
     std::wstring load, std::wstring start, const std::wstring &from, const std::vector<std::wstring> &rest,
     const std::vector<recomp::FeatureInfo> &settings) {
-    const fs::path program = engine / "ms6play" SLUG_EXE;
+    const fs::path program = ProgramOf(engine, "ms6play");
     std::error_code error;
     if (!fs::exists(program, error)) return Fail(id, "The game's program is missing: " + program.u8string());
     // The game looks for a file called mslug6.zip. If the player's file has another name, give it that name in our own
@@ -99,9 +104,19 @@ inline int Run(const std::string &id, const fs::path &engine, const fs::path &ro
             if (settings[i].name == name) return recomp::FeatureValues(ini, settings)[i];
         return 0;
     };
-    const auto full_width = [&](const recomp::Ini &ini) {
-        return choice(ini, "shape") != 2 && choice(ini, "area") == 0;
+    // On a CRT: the board's own picture, 640 x 480, with the original play area
+    CrtLink crt(engine, Shared(folder));
+    const auto on_crt = [&](const recomp::Ini &ini) {
+        CrtLink::Wish wish = CrtWish(recomp::FeatureValues(ini, settings), settings);
+        wish.width = 640;
+        wish.height = 480;
+        wish.rate = 59.8266;
+        return crt.On(wish);
     };
+    const auto full_width = [&](const recomp::Ini &ini, bool with_crt) {
+        return !with_crt && choice(ini, "shape") != 2 && choice(ini, "area") == 0;
+    };
+    const fs::path crt_choices = fs::absolute(folder) / "crt-choices.txt";
     SetEnvironmentVariableA("SLUG_RESTART", "1");
     SetEnvironmentVariableW(L"SLUG_CAPTURES",
         ((fs::absolute(folder).parent_path().filename() == L"user" ? fs::absolute(folder).parent_path() : folder) /
@@ -112,6 +127,7 @@ inline int Run(const std::string &id, const fs::path &engine, const fs::path &ro
         recomp::Ini ini(folder / "settings.ini");
         ini.load();
         slug::NewButtons(id, ini);
+        slug::HotKeys(ini);
         // The launcher only saves the buttons that differ from its own defaults. Write the missing one into the file.
         for (const char *pad : {"gamepad1", "gamepad2"})
             if (!ini.has(pad, "b3")) ini.set(pad, "b3", "b");
@@ -120,7 +136,9 @@ inline int Run(const std::string &id, const fs::path &engine, const fs::path &ro
         // The window's last size (shared/slug_winsize.h)
         SetEnvironmentVariableW(L"SLUG_WINDOW", (fs::absolute(folder) / "window.txt").c_str());
         SetEnvironmentVariableA("SLUG_WINDOW_SHAPE", std::to_string(choice(ini, "shape")).c_str());
-        const bool was_full_width = full_width(ini);
+        const bool with_crt = on_crt(ini), was_full_width = full_width(ini, with_crt);
+        fs::remove(crt_choices, error);
+        crt.Environment(crt_choices);
         const fs::path saves = folder / "saves" / (was_full_width ? "full" : "original");
         fs::create_directories(saves, error);
         SetEnvironmentVariableW(L"SLUG_SAVES", saves.c_str());
@@ -129,7 +147,7 @@ inline int Run(const std::string &id, const fs::path &engine, const fs::path &ro
         SetEnvironmentVariableW(L"SLUG_ATTACK_TABLE", (folder / "saves" / "score_attack.txt").c_str());
         SetEnvironmentVariableA("SLUG_ATTACK_KIND",
             (std::string("area=") + (was_full_width ? "full" : "original") + " shape=" +
-                (choice(ini, "shape") == 2          ? "4:3"
+                (with_crt || choice(ini, "shape") == 2 ? "4:3"
                         : choice(ini, "shape") == 1 ? "16:10"
                                                     : "16:9"))
                 .c_str());
@@ -173,17 +191,22 @@ inline int Run(const std::string &id, const fs::path &engine, const fs::path &ro
         recomp::Ini next(folder / "settings.ini");
         next.load();
         full = next.get("features", "fullscreen") != "0";
+        TakeChoices(crt_choices, folder / "settings.ini", settings, [](int) {});
+        crt.Ended();
         if (code != kStartAgain) return static_cast<int>(code);
+        next.load();
+        // CRT output was turned on or off before the game was there: start as before.
+        if ((with_crt || on_crt(next)) && !fs::exists(saves / "mslug6-0.slot", error)) continue;
         // A mission chosen in the launcher is only for the first start.
         start.clear();
         // Go on where the player was (slot 0). A save from the other play area doesn't work here. In that case, leave a
         // mark for the next time and look for a mark in the other folder.
-        if (full_width(next) == was_full_width)
+        const bool full_next = full_width(next, on_crt(next));
+        if (full_next == was_full_width)
             load = L"0";
         else {
             std::ofstream(saves / "left-here") << "0";
-            load = fs::remove(folder / "saves" / (full_width(next) ? "full" : "original") / "left-here", error) ? L"0"
-                                                                                                                : L"";
+            load = fs::remove(folder / "saves" / (full_next ? "full" : "original") / "left-here", error) ? L"0" : L"";
         }
     }
 }

@@ -52,6 +52,7 @@ static void x_shots(uint8_t *rom, int pad) {
 #define EARLY_ROOM {0x2e8a00, 0x2fff00}, {0x2b2100, 0x2c0000}
 #include "xearly.h"
 #include "../early.inc"
+#include "../aim.h"
 
 // A demo is a recording of button presses. It only plays as recorded with the cartridge's own limits and its own
 // moments of making things. So everything that Full width changes in the game holds only while somebody plays: the
@@ -64,12 +65,15 @@ static struct {
 } x_change[4096];
 
 static int x_changes, x_wide;
+extern int foe_pad; // What leaves the picture, see foe.h
+extern uint8_t *foe_rom;
 static uint8_t *x_live_rom;
 
 // `own` is the program as it was. What went into unused space stays (the shots' stub, the copies of the lists). Only
 // the ways to it change, so a list walker that is on its way goes on in the list it is in.
 static void x_changes_keep(uint8_t *p, const uint8_t *own, int size) {
-    static const int unused[][2] = {{0x2f0, 0x2fa}, {0x2e8a00, 0x2fff00}, {0x2b2100, 0x2c0000}};
+    static const int unused[][2] = {{0x2f0, 0x2fa},
+        {AIM_STUB, AIM_STUB + AIM_SIZE}, {0x2e8a00, 0x2fff00}, {0x2b2100, 0x2c0000}};
     x_changes = x_wide = 0;
     x_live_rom = p;
     for (int a = 0; a < size; a++) {
@@ -93,6 +97,7 @@ static int x_playing(const uint8_t *ram) {
     int play = x_live_rom && ram[0xfdaf] == 2;
     if (x_live_rom && play != x_wide) {
         x_wide = play;
+        foe_pad = play ? x_margin : 0;
         for (int i = 0; i < x_changes; i++) x_live_rom[x_change[i].at] = play ? x_change[i].wide : x_change[i].own;
         if (getenv("SLUG_DEMO_LOG")) fprintf(stderr, "[demo] play %d, %d bytes\n", play, x_changes);
     }
@@ -102,8 +107,8 @@ static int x_playing(const uint8_t *ram) {
 static void x_bounds_init(uint8_t *rom, size_t size, int width) {
     uint32_t sum = 2166136261u;
     const char *ext = getenv("MSLUG_EXTENDED"), *raw = getenv("MSLUG_RAW");
-    x_margin = 0;
-    x_rom = rom;
+    x_margin = foe_pad = 0;
+    x_rom = foe_rom = rom;
     x_live_rom = 0;
     if (!(ext && !strcmp(ext, "1") && !(raw && !strcmp(raw, "1")) && (width == 400 || width == 360) &&
             size == 0x500000))
@@ -117,6 +122,8 @@ static void x_bounds_init(uint8_t *rom, size_t size, int width) {
     memcpy(own, rom, size);
     x_margin = (width - 320) / 2;
     x_shots(rom, x_margin);
+    static const int aim[4] = {0x49360, 0x493c4, 0x493d8, 0x493f8};
+    aim_limits(rom, aim, 0x78);
     early_lists(rom, x_margin);
     for (int i = 0; i < 16; i += 8) {
         x_set(x_record + i, 15 - x_margin);
@@ -139,6 +146,12 @@ static void x_bounds_frame(uint8_t *ram) {
     uint8_t *layer = ram + 0xc72e, *grid = layer + 0x88;
     unsigned desc = (unsigned)x_word(layer + 0x2e) << 16 | x_word(layer + 0x30);
     int cam = -(int16_t)x_word(layer);
+    // Where the ground ends in the wide picture, the way ends too, but never before the cartridge's own end (28 + 264).
+    // Mission 5, the hall before the subway: the wall behind the way out stands before everybody. Mission 6, the hut in
+    // the snow: the slope behind it goes down under the picture until the camera has followed it to its foot.
+    int ends = desc == 0xbb5de ? 1640 + 292 : desc == 0xbc6ba && cam < 2452 ? 2560 : 32767;
+    int way = ends - cam < 292 ? 292 : ends - cam > 305 + x_margin ? 305 + x_margin : ends - cam;
+    for (int i = 4; i < 16; i += 8) x_set(x_record + i, way - (15 - x_margin));
     if (!desc || (desc & 1) || desc > 0x100000 - 12) return;
     int end = 2 * x_word(x_rom + desc); // The level's width in ground columns
     if (end < 40) return;

@@ -30,6 +30,5 @@
 #define SLUG_CAP_SLOT_WORDS                                                                                            \
     "The run that Play a run plays. A new recording gets the next free number and never replaces another one."
 #define SLUG_CAP_SLOTS 20
-#define SLUG_CAP_ATTACK "NOT IN SCORE ATTACK" /* runs: neither recorded nor played there, so none can write a score */
 #define SLUG_CAP_NO_RUN "NO RUN: THE FOLDER CAN'T BE WRITTEN TO"
 #define SLUG_CAP_FULL_WORDS "NO RUN: ALL 20 PLACES ARE TAKEN. DELETE ONE IN THE FOLDER"

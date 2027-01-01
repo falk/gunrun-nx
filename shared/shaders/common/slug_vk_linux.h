@@ -32,6 +32,16 @@ struct WaylandInfo {
 template <class T>
 using Make = VkResult(VKAPI_PTR *)(VkInstance, const T *, const VkAllocationCallbacks *, VkSurfaceKHR *);
 
+#ifdef __ANDROID__
+// VkAndroidSurfaceCreateInfoKHR
+struct AndroidInfo {
+    VkStructureType sType;
+    const void *pNext;
+    VkFlags flags;
+    void *window;
+};
+#endif
+
 struct Under {
     void *display = nullptr, *surface = nullptr;
     unsigned long window = 0;
@@ -43,6 +53,10 @@ struct Under {
         wayland = slug_wm(sdl, &display, &surface, &window) == 2;
 #else
         const SDL_PropertiesID p = SDL_GetWindowProperties(static_cast<SDL_Window *>(sdl));
+#ifdef __ANDROID__
+        surface = SDL_GetPointerProperty(p, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
+        return;
+#endif
         surface = SDL_GetPointerProperty(p, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, nullptr);
         wayland = surface != nullptr;
         display = SDL_GetPointerProperty(
@@ -54,6 +68,9 @@ struct Under {
 };
 
 inline const char *SurfaceExtension(void *window) {
+#ifdef __ANDROID__
+    return "VK_KHR_android_surface";
+#endif
     return Under(window).wayland ? "VK_KHR_wayland_surface" : "VK_KHR_xlib_surface";
 }
 
@@ -67,6 +84,11 @@ inline PFN_vkGetInstanceProcAddr Entry() {
 
 inline VkResult MakeSurface(PFN_vkGetInstanceProcAddr get, VkInstance instance, void *window, VkSurfaceKHR *surface) {
     const Under u(window);
+#ifdef __ANDROID__
+    const auto of = reinterpret_cast<Make<AndroidInfo>>(get(instance, "vkCreateAndroidSurfaceKHR"));
+    const AndroidInfo app{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0, u.surface};
+    return of && u.surface ? of(instance, &app, nullptr, surface) : VK_ERROR_EXTENSION_NOT_PRESENT;
+#endif
     if (!u.display) return VK_ERROR_EXTENSION_NOT_PRESENT;
     if (u.wayland) {
         const auto make = reinterpret_cast<Make<WaylandInfo>>(get(instance, "vkCreateWaylandSurfaceKHR"));

@@ -14,11 +14,14 @@
 #include "archive.h"
 #include "buttons.h"
 #include "newbuttons.h"
+#include "romcheck.h"
 #include "xxgame.h"
 #include <deque>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 namespace fs = std::filesystem;
 
@@ -101,6 +104,71 @@ std::string AddNeogeo(const std::string &path, const fs::path &roms) {
     return "";
 }
 
+// The files of 2 Turbo. All but the program are the original's, so they may be in mslug2.zip next to it.
+romcheck::Needs TurboFiles(const char *config) {
+    romcheck::Needs needs = romcheck::Own(config);
+    for (romcheck::Need &one : needs)
+        if (one.crc == kOriginal2) one = {"941-p1.p1", kTurbo};
+    return needs;
+}
+
+// Why the file at `path` can't be used as this game's set. If it is a folder, then why the set in it can't be.
+void Explain(const char *config, const fs::path &path, const std::vector<std::string> &names, launcher::FileCheck &result) {
+    std::error_code error;
+    fs::path file = path;
+    if (fs::is_directory(path, error)) {
+        file.clear();
+        for (const std::string &name : names)
+            for (const char *ending : {".zip", ".7z"})
+                if (file.empty() && fs::is_regular_file(path / (name + ending), error)) file = path / (name + ending);
+        if (file.empty()) return;
+    }
+    const fs::path folder = file.parent_path();
+    const romcheck::File own = romcheck::Read(file), neogeo = romcheck::Read(FindNeogeo({folder, RomsFolder()}));
+    const std::string &name = own.name;
+    if (!own.opens) {
+        result.why = name + " can't be opened";
+        result.message = "This " + name + " can't be opened. It may be damaged, or not completely downloaded.";
+        result.log = "  can't be opened as a zip or 7z\n";
+        return;
+    }
+    const bool turbo = names.size() > 1 && (own.Has(kTurbo) || romcheck::Lower(name).compare(0, 7, "mslug2t") == 0);
+    const romcheck::Needs needs = turbo ? TurboFiles(config) : romcheck::Own(config);
+    const romcheck::File original = romcheck::Read(turbo ? folder / "mslug2.zip" : fs::path());
+    const std::vector<romcheck::Bad> bad = romcheck::Missing(needs, {&own, &original}),
+                                     board = romcheck::Missing(romcheck::Board(), {&own, &original, &neogeo});
+    result.matched = own.Count(needs);
+    result.log = romcheck::Log(bad);
+    if (!board.empty()) result.log += "  " + std::string(neogeo.there ? neogeo.name + ":" : "no neogeo.zip:") + "\n" + romcheck::Log(board);
+    if (!bad.empty() && result.matched == 0) {
+        result.why = name + " has none of the game's files";
+        result.message = "This " + name + " can't be used: none of the game's files are in it." + romcheck::kArcadeSet;
+    } else if (!bad.empty() && turbo && own.Has(kTurbo) && !original.there) {
+        result.why = name + " needs mslug2.zip in the same folder";
+        result.message = "This " + name + " only has what is different in Turbo. Keep mslug2.zip in the same folder.";
+    } else if (!bad.empty()) {
+        result.why = romcheck::Line(name, bad);
+        result.message = "This " + name + " can't be used: " + romcheck::Words(bad) + "." + romcheck::kArcadeSet;
+    } else if (!board.empty() && !neogeo.there) {
+        result.missing = "No neogeo.zip";
+        result.why = "neogeo.zip is missing";
+        result.message = "neogeo.zip is missing. Metal Slug 1 to 5 and X need it. Put it next to this game's file, or in "
+                         "GunRun's roms folder.";
+    } else if (!board.empty()) {
+        result.why = romcheck::Line(neogeo.name, board);
+        result.message = "This game's file is fine, but " + neogeo.name + " can't be used: " + romcheck::Words(board) +
+            ". GunRun needs the one that current versions of MAME and FinalBurn Neo use.";
+    } else {
+        result.why = name + " is damaged";
+        result.message = "This " + name + " can't be used: a file in it is damaged." + romcheck::kArcadeSet;
+        result.log += "  every file is listed in it, but one can't be read\n";
+    }
+}
+
+// The files of 6
+const romcheck::Needs kSix = {{"ax3001p01.fmem1", 0xaf67dbce}, {"ax3001m01.mrom1", 0xe56417ee}, {"ax3002m01.mrom2", 0x1be3bbc1},
+    {"ax3003m01.mrom3", 0x4fe37370}, {"ax3004m01.mrom4", 0x2f4c4c6f}};
+
 // Metal Slug 6 (Atomiswave, not a Neo Geo): one zip. The board's own program is in it, or in awbios.zip beside it.
 void Six(launcher::Description &game) {
     game.file_intro =
@@ -125,9 +193,31 @@ void Six(launcher::Description &game) {
             result.result = launcher::FileCheck::Result::Good;
             result.message = "Metal Slug 6";
         }
+        if (!result.usable() && fs::is_regular_file(file, error)) {
+            const romcheck::File own = romcheck::Read(file), beside = romcheck::Read(file.parent_path() / "awbios.zip");
+            const std::vector<romcheck::Bad> bad = romcheck::Missing(kSix, {&own}),
+                                             board = romcheck::Missing(romcheck::Needs{{"bios0.ic23", 0x719b2b0b}}, {&own, &beside});
+            result.matched = own.Count(kSix);
+            result.log = romcheck::Log(bad) + romcheck::Log(board);
+            if (!own.opens) {
+                result.why = own.name + " can't be opened";
+                result.message = "This " + own.name + " can't be opened. It may be damaged, or not completely downloaded.";
+                result.log = "  can't be opened as a zip or 7z\n";
+            } else if (!result.matched) {
+                result.why = own.name + " has none of the game's files";
+                result.message = "This " + own.name + " can't be used: none of the game's files are in it. GunRun needs "
+                                 "the arcade (Atomiswave) set.";
+            } else if (!bad.empty()) {
+                result.why = romcheck::Line(own.name, bad);
+                result.message = "This " + own.name + " can't be used: " + romcheck::Words(bad) +
+                    ". GunRun needs the arcade (Atomiswave) set.";
+            } else if (!board.empty())
+                result.why = "bios0.ic23 is missing, from " + own.name + " or awbios.zip";
+        }
         return result;
     };
     game.candidates = [](const fs::path &folder) { return std::vector<fs::path>{folder / "mslug6.zip"}; };
+    game.file_absent = "no mslug6.zip in this folder";
 }
 
 // Metal Slug XX (Xbox 360): the player's own package, as it is or in a zip or 7z, or a folder with the unpacked game.
@@ -154,14 +244,23 @@ void DoubleX(launcher::Description &game) {
         }
         const xxgame::Chosen chosen = xxgame::Open(file);
         if (chosen.found.kind == xxcopy::Kind::kNothing)
+{
             result.message = chosen.found.text;
-        else {
+            if (fs::is_regular_file(file, error)) {
+                // The first sentence is enough for the list.
+                const std::string &text = chosen.found.text;
+                result.why = file.filename().u8string() + ": " + text.substr(0, text.find(". "));
+                if (result.why.back() == '.') result.why.pop_back();
+                result.log = "  " + text + "\n";
+            }
+        } else {
             result.result = launcher::FileCheck::Result::Good;
             result.message = "Metal Slug XX";
         }
         return result;
     };
     game.candidates = xxgame::Candidates;
+    game.file_absent = "no Metal Slug XX file in this folder";
     game.find_beside = nullptr;
     game.arguments = [](const launcher::Launch &launch) {
         std::vector<std::string> arguments = {"--rom", launch.file, "--folder", launch.folder.u8string()};
@@ -186,7 +285,8 @@ void DoubleX(launcher::Description &game) {
     game.add_on.remove = [](const fs::path &folder) { xxlaunch::RemoveAddOn(xxgame::FoldersOf(folder)); };
     game.add_on.beside = [](const std::string &game_file) -> std::string {
         try {
-            if (const auto add_on = xxlaunch::AddOnBeside<recomp::Archive>(fs::u8path(game_file)))
+            if (const auto add_on = xxlaunch::LookForAddOn<recomp::Archive>(
+                    fs::u8path(game_file), {fs::u8path(game_file).parent_path(), RomsFolder()}))
                 return xxgame::Utf8(*add_on);
         } catch (const std::exception &) {
         }
@@ -233,19 +333,6 @@ launcher::Description Describe(const std::string &id, const char *config) {
                 "again.";
             return result;
         }
-        // The game's own set is there: then only neogeo.zip may be missing.
-        const auto own_set = [&](const fs::path &file) {
-            std::string stem = file.stem().u8string();
-            for (char &letter : stem) letter = static_cast<char>(tolower(static_cast<unsigned char>(letter)));
-            return fs::is_regular_file(file, error) && (stem == set || (two && stem == "mslug2t"));
-        };
-        const auto has_own_set = [&] {
-            const fs::path given = fs::u8path(path);
-            if (!fs::is_directory(given, error)) return own_set(given);
-            for (const std::string &one : {set, two ? std::string("mslug2t") : set})
-                if (own_set(given / (one + ".zip")) || own_set(given / (one + ".7z"))) return true;
-            return false;
-        };
         std::string why;
         bool turbo = false, original = true;
         if (two) {
@@ -253,17 +340,22 @@ launcher::Description Describe(const std::string &id, const char *config) {
             turbo = Holds(file, kTurbo) || Holds(beside / "mslug2t.zip", kTurbo);
             original = Holds(file, kOriginal2) || Holds(beside / "mslug2.zip", kOriginal2);
         }
-        if (!neogecomp::CheckSetFor(config, path, why) && !(turbo && !original)) {
-            const fs::path folder = SetsFolder(fs::u8path(path));
-            const bool no_neogeo = FindNeogeo({folder, RomsFolder()}).empty();
-            const bool only_neogeo = no_neogeo && has_own_set();
-            if (only_neogeo) result.missing = "No neogeo.zip";
-            result.message = only_neogeo
-                ? "neogeo.zip is missing. Metal Slug 1 to 5 and X need it. Put it next to this game's file, or in "
-                  "GunRun's roms folder."
-                : "This isn't a complete " + set +
-                    ".zip, or it's a different version of the game. It needs the arcade set that MAME and FinalBurn "
-                    "Neo use.";
+        bool good = neogecomp::CheckSetFor(config, path, why);
+        if (!good && turbo) {
+            // Turbo's files may be in two sets (go.cpp takes them from the same places).
+            const fs::path file = fs::u8path(path), beside = SetsFolder(file);
+            const romcheck::File given = romcheck::Read(file), own = romcheck::Read(beside / "mslug2t.zip"),
+                                 other = romcheck::Read(beside / "mslug2.zip"),
+                                 neogeo = romcheck::Read(FindNeogeo({beside, RomsFolder()}));
+            const std::vector<const romcheck::File *> all = {&given, &own, &other, &neogeo};
+            good = romcheck::Missing(TurboFiles(config), all).empty() && romcheck::Missing(romcheck::Board(), all).empty();
+            original = original && romcheck::Missing(romcheck::Own(config), all).empty();
+        }
+        if (!good) {
+            result.message = "This isn't a complete " + set + ".zip, or it's a different version of the game." +
+                romcheck::kArcadeSet;
+            Explain(config, fs::u8path(path), two ? std::vector<std::string>{"mslug2t", set} : std::vector<std::string>{set},
+                result);
             return result;
         }
         result.result = launcher::FileCheck::Result::Good;
@@ -283,6 +375,7 @@ launcher::Description Describe(const std::string &id, const char *config) {
         list.push_back(folder / (set + ".7z"));
         return list;
     };
+    game.file_absent = keep("no " + set + ".zip" + (two ? " or mslug2t.zip" : "") + " in this folder");
     game.find_beside = [set, two](const fs::path &install) {
         std::vector<fs::path> list;
         if (two) list.push_back(install / "roms" / "mslug2t.zip");
@@ -301,6 +394,8 @@ launcher::Description Describe(const std::string &id, const char *config) {
         if (launch.on("fullscreen")) arguments.push_back("--fullscreen");
         return arguments;
     };
+    game.folders = {{"soundtrack", "Soundtrack folder",
+        "This game's own music folder. songs.txt in it lists the game's songs once you've played.", "--soundtrack"}};
     game.saves_folder = true;
     game.display = {{"fullscreen", "Full screen",
         "Borderless, so switching to another window is quick. F11 turns it on or off while you play.", true, nullptr,
@@ -320,6 +415,18 @@ const launcher::Description &launcher::describe() {
     static const Description about = Describe("mslug3", neogecomp::BuiltInGameConfigText());
     return about;
 }
+
+// For Big Picture
+static constexpr std::pair<const char *, const char *> kBlurbs[] = {
+    {"mslug", "Marco and Tarma against General Morden's army, on foot and in the Metal Slug tank. Where it all began."},
+    {"mslug2", "Morden is back, and he isn't alone. Eri and Fio join in, with mummies, aliens and a camel that carries a gun."},
+    {"mslugx", "Metal Slug 2 remixed, with new routes, more weapons and enemies, and less slowdown."},
+    {"mslug3", "Zombies, giant crabs and more than one way through most missions. The last mission is famously long."},
+    {"mslug4", "Nadia and Trevor join Marco and Fio to stop Amadeus, a terrorist group with a dangerous computer virus."},
+    {"mslug5", "The Ptolemaic Army has stolen the Metal Slug's secrets. Slide under enemy fire and drive the walking Slug Gunner."},
+    {"mslug6", "Ralf and Clark join the team. Every soldier has their own strengths, and you carry more than one weapon."},
+    {"mslugxx", "A bigger version of Metal Slug 7. Morden gets help from the future, and you pick from six soldiers."},
+};
 
 const launcher::Collection &launcher::describe_collection() {
     static const Collection about = [] {
@@ -344,6 +451,8 @@ const launcher::Collection &launcher::describe_collection() {
                     Describe(id, game.config), nullptr};
                 // Only the year.
                 entry.released = words.emplace_back(std::string(value("released")).substr(0, 4)).c_str();
+                for (const auto &[game_id, text] : kBlurbs)
+                    if (entry.id == std::string_view(game_id)) entry.blurb = text;
                 collection.games.push_back(std::move(entry));
             }
         collection.bindings = slug::SharedTable();
@@ -367,8 +476,23 @@ const launcher::Collection &launcher::describe_collection() {
         collection.shared_file.add = AddNeogeo;
         collection.bindings_note = "In Metal Slug 6, a practice tool moves to another gamepad button if a move already "
                                    "uses its button.";
-        collection.settle = [](const std::string &id, recomp::Ini &settings) { return slug::NewButtons(id, settings); };
+        collection.settle = [](const std::string &id, recomp::Ini &settings) {
+            const bool moves = slug::NewButtons(id, settings);
+            return slug::HotKeys(settings) || moves;
+        };
         collection.file_name = "ROM set";
+        collection.file_log = "rom-check.txt";
+        collection.which_game = [](const fs::path &path) -> std::string {
+            const romcheck::File file = romcheck::Read(path);
+            if (!file.opens) return "";
+            const auto complete = [&](const romcheck::Needs &needs) { return file.Count(needs) == needs.size(); };
+            if (complete(kSix)) return "mslug6";
+            for (const neogecomp::GameEntry &game : neogecomp::AllGames()) {
+                const romcheck::Needs needs = romcheck::Own(game.config);
+                if (!needs.empty() && complete(needs)) return game.id;
+            }
+            return "";
+        };
         // The Library looks like a character select screen.
         collection.default_pictures = "scene";
         return collection;

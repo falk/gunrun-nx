@@ -6,7 +6,7 @@
 #include "bank.h"
 
 namespace edges {
-enum Place { kGates, kDoor, kIceCave, kCloud, kCrests, kLift, kPlaces };
+enum Place { kGates, kDoor, kIceCave, kCloud, kCrests, kLift, kSmoke, kPlaces };
 
 constexpr bool on[kPlaces] = {
     true,  // Mission 5, the hull: the two gates with three eyes go on to the edge
@@ -15,6 +15,7 @@ constexpr bool on[kPlaces] = {
     true,  // Mission 5, the flight's start: the zoomed cloud is whole past the old picture's edges
     true,  // Mission 5, the clouds under the rockets: their lit crests go round past both edges
     true,  // Mission 3, the factory: the lift's deck goes on past the old picture's edge
+    true,  // Mission 5, the rocket's start: its smoke rolls on past both edges
 };
 
 inline bool scene(uint32_t base) {
@@ -329,10 +330,47 @@ inline void lift(const uint16_t *v) {
     }
 }
 
+// The smoke under the starting rocket is twenty columns, just the old picture across. Past both ends its own columns go
+// on turned round; in its first low pictures, which rise towards the rocket, the end column alone
+inline void smoke(const uint16_t *v, bool first) {
+    static thread_local fxedge::Extra side[6];
+    static thread_local int n = 0;
+    if (first) {
+        int at[20], left = 999, have = 0;
+        n = 0;
+        for (int pass = 0; pass < 2; pass++)
+            for (int q = 1; q < 381; q++) {
+                const int t = v[0x8200 + q], h = t & 63, tile = v[64 * q];
+                if (v[64 * q + 1] != 0x6d40 || (t & 64) || !h || h > 5 || tile < 0x0200 || tile > 0x0480) continue;
+                int x = v[0x8400 + q] >> 7;
+                if (x >= 440) x -= 512;
+                if (!pass)
+                    left = std::min(left, x);
+                else if (const int i = (x - left) >> 4; !((x - left) & 15) && i < 20 && !(have >> i & 1)) {
+                    at[i] = q;
+                    have |= 1 << i;
+                }
+            }
+        if (have != 0xfffff) return;
+        const bool low = v[64 * at[0]] < 0x0313;
+        for (int k = 0; k < 6; k++) {
+            const int d = k >> 1, q = at[k & 1 ? 19 - (low ? 0 : d) : low ? 0 : d];
+            fxedge::Extra e{left + (k & 1 ? 320 + 16 * d : -16 - 16 * d), (-(v[0x8200 + q] >> 7)) & 511,
+                v[0x8200 + q] & 63, q, {}};
+            for (int r = 0; r < e.rows; r++) {
+                e.words[2 * r] = v[64 * q + 2 * r];
+                e.words[2 * r + 1] = uint16_t(v[64 * q + 2 * r + 1] ^ (low && (d & 1) ? 0 : 1));
+            }
+            side[n++] = e;
+        }
+    }
+    for (int i = 0; i < n && fxedge::count < 96; i++) fxedge::extra[fxedge::count++] = side[i];
+}
+
 // On every line, before the clipped columns are placed
 inline void objects(const uint16_t *v, uint64_t frame, int line, bool first, const uint8_t *sprites, size_t bytes,
     const uint8_t *zoomX, const uint8_t *zoomY) {
-    static thread_local bool clouds = false, rockets = false;
+    static thread_local bool clouds = false, rockets = false, launch = false;
     static thread_local bool gates = false, lifts = false, ice = false;
     static thread_local int base = 0;
     if (first) {
@@ -341,10 +379,15 @@ inline void objects(const uint16_t *v, uint64_t frame, int line, bool first, con
         ice = on[kIceCave] && scene(0x231240);
         clouds = on[kCloud] && scene(0x23a140);
         rockets = on[kCrests] && scene(0x5b5160);
+        launch = on[kSmoke] && scene(0x23ab40);
         base = fxedge::count;
     }
-    if (!gates && !lifts && !ice && !clouds && !rockets) return;
+    if (!gates && !lifts && !ice && !clouds && !rockets && !launch) return;
     if (!ice) fxedge::count = base; // In the ice cave the snow slide's code starts each line afresh
+    if (launch) {
+        smoke(v, first);
+        return;
+    }
     if (clouds) {
         cloud(v, sprites, bytes, zoomX, zoomY);
         return;

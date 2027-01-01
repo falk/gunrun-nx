@@ -6,9 +6,9 @@ from pathlib import Path
 H=Path(__file__).resolve().parent;sys.path.insert(0,str(H));import slugbuild as B,recomplauncher
 A=B.P/'parts';G=('mslug','mslug2','mslug2t','mslugx','mslug3','mslug4','mslug5')
 # in a trial: what is built here -> its name in out/. Each game's own .exe beside the launcher is slug-go under that game's name (2 Turbo has none: it is started from 2)
-BUILT={'GunRun.exe':'GunRun.exe',**{f'{g}.exe':'slug-go.exe' for g in(*G,'mslug6','mslugxx') if g!='mslug2t'},**{f'engine/{g}.exe':g+'.exe' for g in G}}
+BUILT={'GunRun.exe':'GunRun.exe',**{f'{g}.exe':'slug-go.exe' for g in(*G,'mslug6','mslugxx') if g!='mslug2t'},**{f'engine/{g}.exe':g+'.exe' for g in G},'engine/slug-crt.exe':'slug-crt.exe'}
 # what may be taken from a finished trial: only this (such a folder also holds the player's own roms/ and user/)
-TAKE=re.compile(r'(SDL3\.dll|LICENSE[\w-]*\.txt|THIRD_PARTY_NOTICES\.md|intro/[\w-]+\.png|licenses/[\w.-]+\.txt|engine/(SDL2|SDL3|libc\+\+|libunwind|librashader|librexruntime|flycast_libretro|ms6_game)\.dll|engine/(ms6play|metalslugxx)\.exe|engine/(shaders|borders)/.+|engine/xx/[^/]+\.(map|obj|soft|glow))$')
+TAKE=re.compile(r'(SDL3\.dll|LICENSE[\w-]*\.txt|THIRD_PARTY_NOTICES\.md|intro/[\w-]+\.png|licenses/[\w.-]+\.txt|engine/(SDL2|SDL3|libc\+\+|libunwind|librashader|D3DX9_43|librexruntime|flycast_libretro|ms6_game)\.dll|engine/(ms6play|metalslugxx)\.exe|engine/(shaders|borders)/.+|engine/xx/[^/]+\.(map|obj|soft|glow))$')
 h=lambda f:hashlib.sha256(f.read_bytes()).hexdigest()
 def files(d):return {f.relative_to(d).as_posix():f for f in sorted(d.rglob('*')) if f.is_file()}
 if len(sys.argv)==3 and sys.argv[1]=='parts':

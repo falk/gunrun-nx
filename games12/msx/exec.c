@@ -43,24 +43,71 @@ static int s_interp_only;
 static int s_in_musashi;
 // In video.c and leave.inc: things the game deletes past the left edge of the 4:3 picture.
 void leave_exec(unsigned pc, unsigned a0, unsigned a6);
+#define FEET_AT 0xc79fe
+#define FEET_READ 0xc7a18
+#include "../feet.h"
+#include "../aim.h"
+// The calls that keep the old edge, and things with their own limit (see foe.h): the instructions to interpret, where it
+// goes on when it stays, the cycles; U stays while 0 <= x + add < limit, L while x >= limit, R while x < limit
+static const uint32_t foe_stay[] = {
+    0x3a0ce, 0x753ca, 0x80faa, 0x8a9ae, 0xba1a6, 0xba1c8, 0xba204, 0xd7ec0,
+};
+static const struct {
+    uint32_t from, branch, stay;
+    int cycles;
+    char kind;
+    int limit, add;
+} foe_owns[] = {
+    {0x2acd8, 0x2acd8, 0x2ace2, 10, 'L', 0, 0}, {0x2bca8, 0x2bd86, 0x2bd90, 10, 'L', -48, 0},
+    {0x35c8c, 0x35cf2, 0x35cfc, 10, 'L', -64, 0}, {0x38c7a, 0x38c7a, 0x38d0c, 10, 'L', -48, 0},
+    {0x38f02, 0x38f0c, 0x38f16, 10, 'L', -96, 0}, {0x38fcc, 0x38fcc, 0x3905e, 10, 'L', -48, 0},
+    {0x39240, 0x39376, 0x39380, 10, 'L', -96, 0}, {0x3946e, 0x3946e, 0x39500, 10, 'L', -64, 0},
+    {0x3b9aa, 0x3b9aa, 0x3b9b4, 10, 'U', 320, 0}, {0x403da, 0x403da, 0x4046c, 10, 'U', 416, 48},
+    {0x405da, 0x405da, 0x405de, 12, 'U', 384, 32}, {0x47d36, 0x47d36, 0x47d40, 10, 'U', 320, 0},
+    {0x53d52, 0x53d52, 0x53d56, 12, 'U', 352, 16}, {0x5dbd0, 0x5dbf2, 0x5dbfc, 10, 'L', -32, 0},
+    {0x5dbd0, 0x5dc02, 0x5dc0c, 10, 'R', 352, 0}, {0x7dd06, 0x7dd8a, 0x7dd94, 10, 'L', 16, 0},
+    {0x7e092, 0x7e092, 0x7e09c, 10, 'L', 0, 0}, {0x84a7e, 0x84b5c, 0x84b66, 10, 'L', -48, 0},
+    {0x8718a, 0x8718a, 0x87194, 10, 'L', -96, 0}, {0x94fe8, 0x94fe8, 0x94fec, 12, 'U', 352, 16},
+    {0x9521e, 0x9521e, 0x95222, 12, 'U', 352, 16}, {0x98fb2, 0x98fb2, 0x98fbc, 10, 'L', -32, 0},
+    {0x9ca3e, 0x9ca3e, 0x9ca48, 10, 'U', 320, 0}, {0x9e7b6, 0x9e822, 0x9e82c, 10, 'L', -96, 0},
+    {0xa0154, 0xa0154, 0xa0158, 12, 'U', 320, 0}, {0xb3a00, 0xb3a18, 0xb3a22, 10, 'L', -16, 0},
+    {0xb637c, 0xb638c, 0xb6390, 12, 'R', 384, 0}, {0xb97c0, 0xb97c0, 0xb97c4, 12, 'L', 0, 0},
+    {0xb9eb6, 0xb9eb6, 0xb9f48, 10, 'L', -48, 0}, {0xbc284, 0xbc28a, 0xbc294, 10, 'L', -48, 0},
+    {0xc562a, 0xc565a, 0xc565e, 12, 'U', 352, 16}, {0xcc0f6, 0xcc0fc, 0xcc106, 10, 'U', 384, 0},
+    {0xcc456, 0xcc456, 0xcc4e8, 10, 'U', 320, 0}, {0xcc78c, 0xcc78c, 0xcc81e, 10, 'L', -32, 0},
+};
+#include "../foe.h"
+#define FOE_AT(pc) ((pc) == 0x1945c || (pc) == 0x19504)
+// The routines that copy the player's x, once aim.h has changed them: the translated code still has them as they were.
+static int aim_under_way(unsigned pc) {
+    return ((pc >= 0x4935c && pc <= 0x4940a) || (pc >= AIM_STUB && pc < AIM_STUB + AIM_SIZE)) &&
+        bus_peek16(0x493c4) == 0x4eb9;
+}
 void leave_made(unsigned d0, unsigned a6);
 #define LEAVE_AT(pc) ((pc) == 0x1945c || (pc) == 0x19504 || (pc) == 0x4126 || (pc) == 0x49e8)
 
 unsigned leave_a6(void) { return s_in_musashi ? m68k_get_reg(NULL, M68K_REG_A6) : CPU.a[6]; }
 
+static int s_replay;
+
 // One instruction, interpreted.
 static int leave_one(void) {
     unsigned pc = m68k_get_reg(NULL, M68K_REG_PC);
+    if (FOE_AT(pc) && !s_replay)
+        m68k_set_reg(M68K_REG_A0, foe_box(m68k_get_reg(NULL, M68K_REG_A0), m68k_get_reg(NULL, M68K_REG_A6),
+            m68k_get_reg(NULL, M68K_REG_A7)));
+    int stays = s_replay ? 0 : foe_own(pc, m68k_get_reg(NULL, M68K_REG_A6));
+    if (stays) return stays;
     if (LEAVE_AT(pc)) leave_exec(pc, m68k_get_reg(NULL, M68K_REG_A0), m68k_get_reg(NULL, M68K_REG_A6));
     if (pc == 0xa044 && m68k_get_reg(NULL, M68K_REG_D7))
         leave_made(m68k_get_reg(NULL, M68K_REG_D0), m68k_get_reg(NULL, M68K_REG_A6));
-    return m68k_execute(1);
+    return feet_one(pc);
 }
 
 /* --verify: see run_verified(). */
 static int s_verify;
 static uint64_t s_verify_blocks, s_verify_fails;
-static int s_replay, s_rp_bad;
+static int s_rp_bad;
 static const ng_bus_event_t *s_rp;
 static size_t s_rp_n, s_rp_i;
 static char s_rp_msg[256];
@@ -568,7 +615,20 @@ void exec_run(int64_t until) {
         if (on60 && CPU.pc == 0xa044) next60x(CPU.d, CPU.a);
         ng_func_t fn = s_interp_only ? NULL : lookup(CPU.pc);
         if (fn && CPU.pc == 0xa044 && CPU.d[7]) leave_made(CPU.d[0], CPU.a[6]);
+        if (fn && FOE_AT(CPU.pc)) CPU.a[0] = foe_box(CPU.a[0], CPU.a[6], CPU.a[7]);
         if (fn && LEAVE_AT(CPU.pc)) leave_exec(CPU.pc, CPU.a[0], CPU.a[6]);
+        if (fn && CPU.pc == FEET_AT) feet_exec(CPU.a[0], CPU.a[6], CPU.d[0], CPU.d[1]);
+        if (feet_under_way(CPU.pc) || aim_under_way(CPU.pc) || foe_under_way(CPU.pc)) {
+            to_musashi();
+            unsigned next;
+            do {
+                ng_cycles += leave_one();
+                exec_interp_instrs++;
+                next = m68k_get_reg(NULL, M68K_REG_PC);
+            } while (ng_cycles < ng_next_event && (feet_under_way(next) || aim_under_way(next) || foe_under_way(next)));
+            from_musashi();
+            continue;
+        }
         if (fn) { if (s_verify) run_verified(fn); else fn(); exec_native_blocks++; }
         else interpret();
     }

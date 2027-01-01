@@ -3,7 +3,11 @@
 #include "soundtrack.h"
 
 #include "../machine/neogeo.h"
+#ifdef SLUG_GAME_HEADER // 1, 2 and X have a smaller one
+#include SLUG_GAME_HEADER
+#else
 #include "../runtime/game.h"
+#endif
 #include "decoders.h"
 
 #include <algorithm>

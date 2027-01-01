@@ -36,6 +36,7 @@
 #include "../../shared/training/nc/runtime/native68k.h"
 #include "../../shared/training/nc/runtime/runngun.h"
 #include "songs.h"
+#include "../../shared/slug_boss_neo.h"
 
 #include <algorithm>
 #include <iterator>
@@ -103,6 +104,11 @@ namespace {
         {{0x200, -1}, {0x640, -1}, {0x9C0, -1}, {0xE00, -1}},
         {{0x480, -1}, {0x600, -1}, {0xB80, -1}, {0xD00, -1}},
     };
+    // In a Boss Rush, closer to the boss: just before he comes, past the last waves (by the scene)
+    constexpr Place kRushPlace[kMissions] = {{0xE00, -1}, {0xE24, -1}, {0xE42, -1}, {0xA1E, -1}, {0xE00, -1}, {0xD00, -1}};
+    const Place &PlaceOf(const Board &b, int scene, int point) {
+        return point == kPlaces - 1 && runngun::InBossRush(b) ? kRushPlace[scene] : kPlace[scene][point];
+    }
 
     bool Playing(const Board &b, int side) {
         return Byte(b, side ? kBiosPlayer2 : kBiosPlayer1) == 1;
@@ -158,13 +164,13 @@ namespace {
         if (mission < 0 || point < 0 || point >= kPlaces) {
             return true;
         }
-        const Place &to = kPlace[mission][point];
+        const Place &to = PlaceOf(b, mission, point);
         return Word(b, kCameraX) >= to.x && (to.y < 0 || Word(b, kCameraY) == to.y);
     }
     // The place being run on to, or null
     const Place *Going(const Board &b) {
         const int point = runngun::SkippingTo(b), mission = InStage(b) ? Byte(b, kScene) : -1;
-        return point >= 0 && point < kPlaces && mission >= 0 ? &kPlace[mission][point] : nullptr;
+        return point >= 0 && point < kPlaces && mission >= 0 ? &PlaceOf(b, mission, point) : nullptr;
     }
     // The test the script waits for: compares the camera's x or y (cmpi.w #n, 106F50 or 106F54), or something else
     enum class Waits { No, ForX, ForY, ForFight };
@@ -323,7 +329,7 @@ namespace {
         }
     }
     bool AsksForSlug(const Board &b, int side) {
-        return Playing(b, side) && (Byte(b, side ? 0x10FD9D : 0x10FD97) & 0x80) != 0;
+        return Playing(b, side) && (Byte(b, side ? 0x10FD9C : 0x10FD96) & 0x80) != 0;
     }
     // As 02AE50 has it brought in: from the top of the picture, above the player
     void CallSlug(Board &b, int side) {
@@ -564,6 +570,7 @@ namespace {
     runngun::Facts Facts() {
         runngun::Facts f;
         f.stages = {"Mission 1", "Mission 2", "Mission 3", "Mission 4", "Mission 5", "Final Mission"};
+        f.bosses = slugboss::BossNames('1');
         f.start = [](Board &) {
             static bool added = false;
             if (!added) {
@@ -593,6 +600,7 @@ namespace {
         f.infiniteAmmo = InfiniteAmmo;
         f.vehicle = "Slug";
         f.vehicleButton = "D";
+        f.makers = '1';
         f.asks = AsksForSlug;
         f.callVehicle = CallSlug;
         f.invincible = [](Board &, bool) {}; // (Landed asks runngun::Protected)

@@ -5516,6 +5516,8 @@ int main(int argc, char **argv) {
                 file.save();
             }
             (net ? netScreen.menu : menu).Note(changed.empty() ? "Your buttons are as they were." : "Your buttons are set.");
+        } else if (result == recomp::sdl::ButtonSetup::Result::Cancelled) {
+            (net ? netScreen.menu : menu).Note("Your buttons are as they were.");
         }
         return true;
     };

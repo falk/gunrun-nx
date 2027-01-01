@@ -11,6 +11,7 @@ options           volume, sound filter, pause when away, pads and keyboards for 
  CMakeLists.txt                                     |  27 +-
  cmake/rexglue_helpers.cmake                        |  11 +-
  include/rex/chrono/chrono.h                        |   4 +
+ include/rex/crash_posix.h                          |  12 +
  include/rex/graphics/d3d12/command_processor.h     |   4 +
  .../rex/graphics/pipeline/shader/spirv_builder.h   |   9 +
  .../graphics/pipeline/shader/spirv_translator.h    |   3 +
@@ -28,75 +29,88 @@ options           volume, sound filter, pause when away, pads and keyboards for 
  include/rex/ui/d3d12/d3d12_presenter.h             |  11 +
  include/rex/ui/imgui_dialog.h                      |   6 +
  include/rex/ui/surface.h                           |   7 +
+ include/rex/ui/surface_mac.h                       |  25 ++
  include/rex/ui/vulkan/api.h                        |   7 +
  include/rex/ui/vulkan/device.h                     |   2 +
  include/rex/ui/vulkan/functions/device_1_0.inc     |   5 +
+ .../functions/instance_ext_metal_surface.inc       |   2 +
  include/rex/ui/vulkan/instance.h                   |   9 +
  include/rex/ui/vulkan/presenter.h                  |  11 +-
  include/rex/ui/window.h                            |   5 +-
+ include/rex/ui/window_sdl.h                        |  64 ++++
  include/rex/ui/window_win.h                        |   1 +
- resources/templates/codegen/init_h.inja            |  32 ++-
+ include/rex/ui/windowed_app_context_sdl.h          |  26 ++
+ resources/templates/codegen/init_h.inja            |  32 +-
  src/audio/audio_system.cpp                         |   8 +-
- src/audio/sdl/sdl_audio_driver.cpp                 |  89 +++++-
+ src/audio/sdl/sdl_audio_driver.cpp                 |  94 ++++-
  src/core/CMakeLists.txt                            |  10 +-
  src/core/clock_posix.cpp                           |   6 +
+ src/core/crash_posix.cpp                           | 323 +++++++++++++++++
  src/core/dbg_posix.cpp                             |  12 +
- src/core/exception_handler_posix.cpp               | 121 +++++++-
- src/core/fiber_posix.cpp                           |  71 ++++-
- src/core/filesystem_posix.cpp                      |  73 +++--
+ src/core/exception_handler_posix.cpp               | 121 ++++++-
+ src/core/fiber_mac.cpp                             | 217 ++++++++++++
+ src/core/fiber_posix.cpp                           |  71 +++-
+ src/core/filesystem_posix.cpp                      |  73 ++--
+ src/core/logging.cpp                               |  21 +-
  src/core/mapped_memory_posix.cpp                   |   9 +
- src/core/memory_posix.cpp                          | 140 +++++++--
+ src/core/memory_mac.cpp                            | 246 +++++++++++++
+ src/core/memory_posix.cpp                          | 144 ++++++--
  src/core/seh_posix.cpp                             |  14 +-
  src/core/system_win.cpp                            |   5 +
- src/core/threading_posix.cpp                       | 200 +++++++++++--
- src/core/timer_queue.cpp                           |  82 +++++-
+ src/core/thread_mac.cpp                            |  16 +
+ src/core/threading_posix.cpp                       | 200 ++++++++++-
+ src/core/timer_queue.cpp                           |  82 ++++-
  src/graphics/CMakeLists.txt                        |   5 +
- src/graphics/d3d12/command_processor.cpp           |  66 ++++-
+ src/graphics/d3d12/command_processor.cpp           |  66 +++-
  src/graphics/pipeline/shader/spirv_builder.cpp     |   5 +-
- src/graphics/pipeline/shader/spirv_translator.cpp  |  51 +++-
- .../pipeline/shader/spirv_translator_alu.cpp       |  35 +--
- .../pipeline/shader/spirv_translator_fetch.cpp     |  75 ++++-
- src/graphics/vulkan/command_processor.cpp          |  72 ++++-
+ src/graphics/pipeline/shader/spirv_translator.cpp  |  51 ++-
+ .../pipeline/shader/spirv_translator_alu.cpp       |  35 +-
+ .../pipeline/shader/spirv_translator_fetch.cpp     |  75 +++-
+ src/graphics/vulkan/command_processor.cpp          |  72 +++-
  src/graphics/vulkan/deferred_command_buffer.cpp    |   7 +
- src/input/input_system.cpp                         |  34 +++
+ src/input/input_system.cpp                         |  34 ++
  src/input/keyboard/keyboard_input_driver.cpp       |  13 +-
- src/input/sdl/sdl_input_driver.cpp                 | 135 ++++++++-
+ src/input/sdl/sdl_input_driver.cpp                 | 135 +++++++-
  src/input/xinput/xinput_input_driver.cpp           |  13 +-
  src/kernel/crt/heap.cpp                            |   3 +-
  src/kernel/xam/xam_input.cpp                       |  29 ++
  src/kernel/xam/xam_net.cpp                         |   6 +-
  src/kernel/xboxkrnl/xboxkrnl_threading.cpp         |   3 +-
- src/kernel/xboxkrnl/xboxkrnl_video.cpp             |  46 +--
+ src/kernel/xboxkrnl/xboxkrnl_video.cpp             |  49 ++-
  src/system/CMakeLists.txt                          |   4 +
  src/system/kernel_state.cpp                        |  20 +-
  src/system/shared_library.cpp                      |   3 +-
  src/system/user_module.cpp                         |   5 +-
  src/system/xam/content_manager.cpp                 |   8 +
- src/system/xex_module.cpp                          |  73 +++++
+ src/system/xex_module.cpp                          |  73 ++++
  src/system/xmemory.cpp                             |  17 +-
+ src/system/xmemory_mac.cpp                         |  53 +++
  src/system/xsocket.cpp                             |   7 +
  src/system/xthread.cpp                             |  18 +-
  src/ui/CMakeLists.txt                              |  23 +-
  src/ui/d3d12/d3d12_immediate_drawer.cpp            |   3 +-
- src/ui/d3d12/d3d12_presenter.cpp                   | 102 ++++++-
+ src/ui/d3d12/d3d12_presenter.cpp                   | 102 +++++-
  src/ui/d3d12/d3d12_provider.cpp                    |   3 +-
- src/ui/imgui_drawer.cpp                            |   4 +-
- src/ui/presenter.cpp                               |  18 ++
+ src/ui/imgui_drawer.cpp                            |   8 +-
+ src/ui/presenter.cpp                               |  26 ++
  src/ui/renderdoc_api.cpp                           |   6 +
- src/ui/rex_app.cpp                                 |  53 +++-
+ src/ui/rex_app.cpp                                 |  53 ++-
  src/ui/vulkan/vulkan_device.cpp                    |   8 +-
  src/ui/vulkan/vulkan_immediate_drawer.cpp          |   3 +-
  src/ui/vulkan/vulkan_instance.cpp                  |  20 ++
- src/ui/vulkan/vulkan_presenter.cpp                 | 202 +++++++++++--
+ src/ui/vulkan/vulkan_presenter.cpp                 | 202 +++++++++--
  src/ui/window.cpp                                  |  22 ++
- src/ui/window_gtk.cpp                              |  38 +++
- src/ui/window_win.cpp                              |  13 +-
+ src/ui/window_gtk.cpp                              |  38 ++
+ src/ui/window_sdl.cpp                              | 381 +++++++++++++++++++++
+ src/ui/window_win.cpp                              |  19 +-
+ src/ui/windowed_app_context_sdl.cpp                |  47 +++
  src/ui/windowed_app_context_win.cpp                |  11 +-
+ src/ui/windowed_app_main_mac.cpp                   |  39 +++
  src/ui/windowed_app_main_posix.cpp                 |   3 +
- thirdparty/CMakeLists.txt                          |  23 +-
+ thirdparty/CMakeLists.txt                          |  28 +-
  thirdparty/crypto/sha256.cpp                       |   3 +-
  thirdparty/renderdoc/renderdoc_app.h               |   3 +-
- 100 files changed, 2994 insertions(+), 478 deletions(-)
+ 115 files changed, 4600 insertions(+), 486 deletions(-)
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 index 83902e7..013bf64 100644
 --- a/CMakeLists.txt
@@ -216,6 +230,24 @@ index 8761cff..d2d53e7 100644
  
  namespace rex {
  using hundrednano = std::ratio<1, 10000000>;
+diff --git a/include/rex/crash_posix.h b/include/rex/crash_posix.h
+new file mode 100644
+index 0000000..61cdfe0
+--- /dev/null
++++ b/include/rex/crash_posix.h
+@@ -0,0 +1,12 @@
++// The crash report on Linux (core/crash_posix.cpp). Elsewhere it does nothing.
++#pragma once
++#include <signal.h>
++
++namespace rex {
++// At the start of the program: SIGSEGV, SIGBUS, SIGILL, SIGFPE and SIGABRT that nobody handles are written to stderr first.
++void InstallCrashReport();
++// In every thread of ours: a signal stack, so that a full stack is reported too.
++void InstallCrashStack();
++// From a handler that has no answer: writes the report, and leaves the signal to the system (a core file, the program's end).
++void ReportCrash(int signal, siginfo_t* info, void* context, const char* note);
++}  // namespace rex
 diff --git a/include/rex/graphics/d3d12/command_processor.h b/include/rex/graphics/d3d12/command_processor.h
 index d977ebe..aae9229 100644
 --- a/include/rex/graphics/d3d12/command_processor.h
@@ -483,7 +515,7 @@ index 69e22f5..bb0e5ff 100644
   public:
    struct ImportLibraryFn {
 diff --git a/include/rex/system/xmemory.h b/include/rex/system/xmemory.h
-index 3c3969a..8e7e516 100644
+index 3c3969a..4c2f7f0 100644
 --- a/include/rex/system/xmemory.h
 +++ b/include/rex/system/xmemory.h
 @@ -4,6 +4,7 @@
@@ -499,7 +531,7 @@ index 3c3969a..8e7e516 100644
  /// rounds down to 64KB boundaries. Linux mmap handles 4KB offsets natively.
  constexpr u32 PhysicalHostOffset([[maybe_unused]] u32 guest_addr) noexcept {
 -#if REX_PLATFORM_WIN32
-+#if REX_PLATFORM_WIN32 || (REX_PLATFORM_MAC && REX_ARCH_ARM64)  // (pages, or steps of mappings, larger than 4 KB)
++#if REX_PLATFORM_WIN32 || ((REX_PLATFORM_MAC || REX_PLATFORM_GNU_LINUX) && REX_ARCH_ARM64)  // (pages, or steps of mappings, larger than 4 KB)
    return (guest_addr >= 0xE0000000u) ? 0x1000u : 0u;
  #else
    return 0u;
@@ -507,7 +539,7 @@ index 3c3969a..8e7e516 100644
    void Initialize(memory::Memory* memory, uint8_t* membase, HeapType heap_type, uint32_t heap_base,
                    uint32_t heap_size, uint32_t page_size, uint32_t host_address_offset = 0);
  
-+#if REX_PLATFORM_MAC  // (src/system/xmemory_mac.cpp; the names below are used in single lines of xmemory.cpp)
++#if REX_PLATFORM_MAC || (REX_PLATFORM_GNU_LINUX && REX_ARCH_ARM64)  // (src/system/xmemory_mac.cpp; the names below are used in single lines of xmemory.cpp)
 +  bool SharesHostPages() const;
 +  void* HostAlloc(uint8_t* address, uint32_t length, rex::memory::AllocationType type,
 +                  rex::memory::PageAccess access);
@@ -531,7 +563,7 @@ index 3c3969a..8e7e516 100644
    uint32_t GetPhysicalAddress(uint32_t address) const;
  
   protected:
-+#if REX_PLATFORM_MAC
++#if REX_PLATFORM_MAC || (REX_PLATFORM_GNU_LINUX && REX_ARCH_ARM64)
 +  rex::memory::PageAccess SystemPageAccess(uint32_t system_page) const;
 +#endif
 +
@@ -736,6 +768,37 @@ index 34e1d65..72b053d 100644
    };
  
    Surface(const Surface& surface) = delete;
+diff --git a/include/rex/ui/surface_mac.h b/include/rex/ui/surface_mac.h
+new file mode 100644
+index 0000000..cbf6878
+--- /dev/null
++++ b/include/rex/ui/surface_mac.h
+@@ -0,0 +1,25 @@
++#pragma once
++// The Mac's window as Vulkan sees it: a CAMetalLayer. Sizes are the screen's own pixels.
++#include <rex/ui/surface.h>
++
++struct SDL_Window;
++
++namespace rex {
++namespace ui {
++
++class MetalLayerSurface final : public Surface {
++ public:
++  MetalLayerSurface(SDL_Window* window, const void* layer) : window_(window), layer_(layer) {}
++  TypeIndex GetType() const override { return kTypeIndex_MetalLayer; }
++  const void* layer() const { return layer_; }  // CAMetalLayer*
++
++ protected:
++  bool GetSizeImpl(uint32_t& width_out, uint32_t& height_out) const override;
++
++ private:
++  SDL_Window* window_;
++  const void* layer_;
++};
++
++}  // namespace ui
++}  // namespace rex
 diff --git a/include/rex/ui/vulkan/api.h b/include/rex/ui/vulkan/api.h
 index 278e955..65e3308 100644
 --- a/include/rex/ui/vulkan/api.h
@@ -816,6 +879,14 @@ index aa55a4a..96dc232 100644
  XE_UI_VULKAN_FUNCTION(vkUnmapMemory)
  XE_UI_VULKAN_FUNCTION(vkUpdateDescriptorSets)
  XE_UI_VULKAN_FUNCTION(vkWaitForFences)
+diff --git a/include/rex/ui/vulkan/functions/instance_ext_metal_surface.inc b/include/rex/ui/vulkan/functions/instance_ext_metal_surface.inc
+new file mode 100644
+index 0000000..19498d7
+--- /dev/null
++++ b/include/rex/ui/vulkan/functions/instance_ext_metal_surface.inc
+@@ -0,0 +1,2 @@
++// VK_EXT_metal_surface functions used by us (Mac).
++XE_UI_VULKAN_FUNCTION(vkCreateMetalSurfaceEXT)
 diff --git a/include/rex/ui/vulkan/instance.h b/include/rex/ui/vulkan/instance.h
 index e672629..a7981ff 100644
 --- a/include/rex/ui/vulkan/instance.h
@@ -934,6 +1005,76 @@ index 4bf2d7c..79c678b 100644
    uint32_t actual_physical_height_ = 0;
  
    bool fullscreen_ = false;
+diff --git a/include/rex/ui/window_sdl.h b/include/rex/ui/window_sdl.h
+new file mode 100644
+index 0000000..4f0af61
+--- /dev/null
++++ b/include/rex/ui/window_sdl.h
+@@ -0,0 +1,64 @@
++#pragma once
++// The game's window through SDL 3 (Mac). Everything here belongs to the main thread, as macOS wants it, but for KeyHeld and ScreenSize.
++#include <rex/ui/menu_item.h>
++#include <rex/ui/window.h>
++
++struct SDL_Window;
++union SDL_Event;
++
++namespace rex {
++namespace ui {
++
++class SDLWindow final : public Window {
++ public:
++  SDLWindow(WindowedAppContext& app_context, const std::string_view title, uint32_t desired_logical_width,
++            uint32_t desired_logical_height);
++  ~SDLWindow() override;
++
++  // From the loop (windowed_app_context_sdl.cpp)
++  static void HandleEvent(const SDL_Event& event);
++  // Paints the windows that asked for it, at most once for each picture of the screen, and hides an idle mouse pointer.
++  // Returns how many milliseconds the loop may sleep.
++  static int Idle();
++
++ protected:
++  uint32_t GetLatestDpiImpl() const override;
++  // (zoomed with Option and the green button: not a size to open with next time)
++  bool IsMaximized() const override;
++  bool OpenImpl() override;
++  void RequestCloseImpl() override;
++  void ApplyNewFullscreen() override;
++  void ApplyNewTitle() override;
++  void ApplyNewCursorVisibility(CursorVisibility old_cursor_visibility) override;
++  void FocusImpl() override;
++  std::unique_ptr<Surface> CreateSurfaceImpl(Surface::TypeFlags allowed_types) override;
++  void RequestPaintImpl() override { paint_requested_ = true; }
++
++ private:
++  void Handle(const SDL_Event& event);
++  void HandleKey(const SDL_Event& event, WindowDestructionReceiver& destruction_receiver);
++  void HandleMouse(const SDL_Event& event, WindowDestructionReceiver& destruction_receiver);
++  void HandleSize(WindowDestructionReceiver& destruction_receiver);
++  void Close();
++  void DestroyWindow();
++
++  SDL_Window* window_ = nullptr;
++  void* view_ = nullptr;  // SDL_MetalView
++  bool paint_requested_ = false;
++  uint64_t last_paint_ns_ = 0;
++  uint64_t last_mouse_ms_ = 0;
++};
++
++// The bar at the top of a window: the game has its own menu, so this only keeps what it is told.
++class SDLMenuItem final : public MenuItem {
++ public:
++  SDLMenuItem(Type type, const std::string& text, const std::string& hotkey, std::function<void()> callback)
++      : MenuItem(type, text, hotkey, std::move(callback)) {}
++};
++
++bool KeyHeld(int windows_key);  // by Windows' numbers, on any thread (xx/linux/windows.h)
++int ScreenSize(bool height);    // in the screen's own pixels, on any thread
++void NoteScreen();
++
++}  // namespace ui
++}  // namespace rex
 diff --git a/include/rex/ui/window_win.h b/include/rex/ui/window_win.h
 index 0b0bb85..85c8dd1 100644
 --- a/include/rex/ui/window_win.h
@@ -946,8 +1087,40 @@ index 0b0bb85..85c8dd1 100644
  
    void ApplyNewFullscreen() override;
    void ApplyNewTitle() override;
+diff --git a/include/rex/ui/windowed_app_context_sdl.h b/include/rex/ui/windowed_app_context_sdl.h
+new file mode 100644
+index 0000000..43bfe0b
+--- /dev/null
++++ b/include/rex/ui/windowed_app_context_sdl.h
+@@ -0,0 +1,26 @@
++#pragma once
++#include <atomic>
++
++#include <rex/ui/windowed_app_context.h>
++
++namespace rex {
++namespace ui {
++
++// The main thread's loop through SDL 3 (Mac)
++class SDLWindowedAppContext final : public WindowedAppContext {
++ public:
++  // SDL's window system, before everything else and after it
++  static bool Start();
++  static void End();
++
++  void NotifyUILoopOfPendingFunctions() override;
++  void PlatformQuitFromUIThread() override { quit_ = true; }
++  void RunMainSDLLoop();
++
++ private:
++  std::atomic<bool> functions_pending_{false};
++  bool quit_ = false;
++};
++
++}  // namespace ui
++}  // namespace rex
 diff --git a/resources/templates/codegen/init_h.inja b/resources/templates/codegen/init_h.inja
-index 8449a0b..f2cfd77 100644
+index 8449a0b..37ff84c 100644
 --- a/resources/templates/codegen/init_h.inja
 +++ b/resources/templates/codegen/init_h.inja
 @@ -1,3 +1,4 @@
@@ -981,7 +1154,7 @@ index 8449a0b..f2cfd77 100644
  //=============================================================================
  
 -#if REX_PLATFORM_WIN32
-+#if REX_PLATFORM_WIN32 || (REX_PLATFORM_MAC && REX_ARCH_ARM64)
++#if REX_PLATFORM_WIN32 || ((REX_PLATFORM_MAC || REX_PLATFORM_GNU_LINUX) && REX_ARCH_ARM64)
  #define REX_PHYS_HOST_OFFSET(addr) (((u32)(addr) >= 0xE0000000u) ? 0x1000u : 0u)
  #else
  #define REX_PHYS_HOST_OFFSET(addr) 0u
@@ -1048,7 +1221,7 @@ index fe62017..70ce6ec 100644
    }
  
 diff --git a/src/audio/sdl/sdl_audio_driver.cpp b/src/audio/sdl/sdl_audio_driver.cpp
-index 46719f3..79208b7 100644
+index 46719f3..4b07198 100644
 --- a/src/audio/sdl/sdl_audio_driver.cpp
 +++ b/src/audio/sdl/sdl_audio_driver.cpp
 @@ -3,6 +3,7 @@
@@ -1159,17 +1332,22 @@ index 46719f3..79208b7 100644
        std::memset(data, 0, len);
        if (!SDL_PutAudioStreamData(stream, data, len)) {
          REXAPU_ERROR("SDL_PutAudioStreamData() failed while filling silence: {}", SDL_GetError());
-@@ -183,7 +254,8 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
+@@ -183,7 +254,13 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
      } else {
        auto buffer = driver->frames_queued_.front();
        driver->frames_queued_.pop();
 -      if (REXCVAR_GET(audio_mute)) {
++      if (auto* on_music = rex::options::on_music.load()) {
++        if (const float* music = on_music(driver)) {
++          for (size_t i = 0; i < 2 * channel_samples_; ++i) buffer[i] = rex::byte_swap(rex::byte_swap(buffer[i]) + music[i]);
++        }
++      }
 +      AudioTap(driver, buffer, driver->frames_queued_.size());
 +      if (REXCVAR_GET(audio_mute) || (REXCVAR_GET(audio_mute_unfocused) && rex::options::away)) {
          std::memset(data, 0, len);
        } else {
          switch (driver->sdl_device_channels_) {
-@@ -197,6 +269,19 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
+@@ -197,6 +274,19 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
              assert_unhandled_case(driver->sdl_device_channels_);
              break;
          }
@@ -1245,6 +1423,335 @@ index 53b4462..4cd5c24 100644
    timespec res;
    int error = clock_getres(CLOCK_MONOTONIC_RAW, &res);
    assert_zero(error);
+diff --git a/src/core/crash_posix.cpp b/src/core/crash_posix.cpp
+new file mode 100644
+index 0000000..69ceeda
+--- /dev/null
++++ b/src/core/crash_posix.cpp
+@@ -0,0 +1,323 @@
++// What a crash on Linux leaves in the log: signal, addresses, registers and the return addresses found on the stack. Only calls that
++// are allowed in a signal handler: no memory from the heap, no stdio, no lock.
++// Addresses stand as MODULE+0xOFFSET. A name for them, with the program files as they were linked:
++//   llvm-symbolizer --obj=librexruntime.so 0xOFFSET     (metalslugxx: the console's functions, sub_8XXXXXXX)
++#include <rex/crash_posix.h>
++
++#include <rex/platform.h>
++
++#if REX_PLATFORM_LINUX
++
++#include <errno.h>
++#include <fcntl.h>
++#include <pthread.h>
++#include <sys/mman.h>
++#include <sys/prctl.h>
++#include <sys/syscall.h>
++#include <ucontext.h>
++#include <unistd.h>
++
++#include <atomic>
++#include <cstdint>
++#include <cstring>
++
++#include <rex/thread/fiber.h>
++
++namespace rex {
++namespace {
++constexpr int kSignals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
++constexpr size_t kStack = 256 * 1024;  // (the watched pages' handler, which calls into the graphics half, runs on it too)
++constexpr int kMostRegions = 1024, kMostNames = 128;
++
++struct Region {
++  uint64_t from, to, base;  // (base: where its file begins in memory)
++  short name;
++  bool read, run;
++};
++Region g_regions[kMostRegions];
++char g_names[kMostNames][64];
++int g_region_count, g_name_count;
++char g_text[65536];
++std::atomic<pid_t> g_reporting{0};
++pthread_key_t g_stack_key;
++std::atomic<bool> g_installed{false};
++
++struct Line {
++  char text[512];
++  size_t size = 0;
++  Line& Put(const char* s) {
++    while (*s && size < sizeof text - 1) text[size++] = *s++;
++    return *this;
++  }
++  Line& Hex(uint64_t v, int digits = 1) {
++    char t[17];
++    int n = 0;
++    do t[n++] = "0123456789abcdef"[v & 15];
++    while ((v >>= 4) || n < digits);
++    while (n && size < sizeof text - 1) text[size++] = t[--n];
++    return *this;
++  }
++  Line& Number(int64_t v) {
++    if (v < 0) Put("-");
++    uint64_t u = v < 0 ? 0 - uint64_t(v) : uint64_t(v);
++    char t[21];
++    int n = 0;
++    do t[n++] = char('0' + u % 10);
++    while (u /= 10);
++    while (n && size < sizeof text - 1) text[size++] = t[--n];
++    return *this;
++  }
++  void End() {
++    text[size++] = '\n';
++    for (size_t at = 0; at < size;) {
++      const ssize_t n = write(STDERR_FILENO, text + at, size - at);
++      if (n > 0) at += size_t(n);
++      else if (errno != EINTR) break;
++    }
++    size = 0;
++  }
++};
++
++uint64_t ReadHex(const char*& p) {
++  uint64_t v = 0;
++  for (;; ++p) {
++    const char c = *p;
++    if (c >= '0' && c <= '9') v = v << 4 | uint64_t(c - '0');
++    else if (c >= 'a' && c <= 'f') v = v << 4 | uint64_t(c - 'a' + 10);
++    else return v;
++  }
++}
++
++void Take(const char* p) {  // one line of /proc/self/maps: from-to rwxp offset device inode name
++  if (g_region_count == kMostRegions) return;
++  Region r{};
++  r.from = ReadHex(p);
++  if (*p++ != '-') return;
++  r.to = ReadHex(p);
++  if (*p++ != ' ' || std::strlen(p) < 5) return;
++  r.read = p[0] == 'r';
++  r.run = p[2] == 'x';
++  p += 5;
++  const uint64_t offset = ReadHex(p);
++  for (int fields = 0; fields < 2; ++fields) {
++    while (*p == ' ') ++p;
++    while (*p && *p != ' ') ++p;
++  }
++  while (*p == ' ') ++p;
++  if (const char* slash = std::strrchr(p, '/')) p = slash + 1;
++  r.name = -1;
++  if (*p) {
++    const Region* before = g_region_count ? &g_regions[g_region_count - 1] : nullptr;
++    char name[64]{};
++    for (size_t i = 0; i < sizeof name - 1 && p[i]; ++i) name[i] = p[i];
++    if (offset && before && before->name >= 0 && !std::strcmp(g_names[before->name], name)) {
++      r.name = before->name;
++      r.base = before->base;
++    } else if (g_name_count < kMostNames) {
++      std::memcpy(g_names[g_name_count], name, sizeof name);
++      r.name = short(g_name_count++);
++      r.base = r.from - offset;
++    }
++  } else if (g_region_count && g_regions[g_region_count - 1].to == r.from) {  // (a program's zeroed data has no name; a file goes on behind it)
++    r.name = g_regions[g_region_count - 1].name;
++    r.base = g_regions[g_region_count - 1].base;
++  }
++  g_regions[g_region_count++] = r;
++}
++
++void ReadMaps() {
++  g_region_count = g_name_count = 0;
++  const int file = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
++  if (file < 0) return;
++  char line[512];
++  size_t at = 0;
++  for (ssize_t n; (n = read(file, g_text, sizeof g_text)) > 0 || (n < 0 && errno == EINTR);) {
++    for (ssize_t i = 0; i < n; ++i) {
++      if (g_text[i] == '\n') {
++        line[at] = 0;
++        Take(line);
++        at = 0;
++      } else if (at < sizeof line - 1) {
++        line[at++] = g_text[i];
++      }
++    }
++  }
++  close(file);
++}
++
++const Region* Find(uint64_t address) {
++  for (int i = 0; i < g_region_count; ++i)
++    if (address >= g_regions[i].from && address < g_regions[i].to) return &g_regions[i];
++  return nullptr;
++}
++
++Line& Place(Line& line, uint64_t address) {
++  const Region* r = Find(address);
++  if (r && r->name >= 0) return line.Put(g_names[r->name]).Put("+0x").Hex(address - r->base);
++  line.Put("0x").Hex(address);
++  return r ? line : line.Put(" (nothing there)");
++}
++
++// The end of the game's own log: what the engine said last, a fatal error's text too
++void LogTail() {
++  char link[32], path[512];
++  for (int fd = 3; fd < 256; ++fd) {
++    Line l;
++    l.Put("/proc/self/fd/").Number(fd);
++    std::memcpy(link, l.text, l.size);
++    link[l.size] = 0;
++    const ssize_t n = readlink(link, path, sizeof path - 1);
++    if (n < 5) continue;
++    path[n] = 0;
++    if (std::strcmp(path + n - 4, ".log") || !std::strstr(path, "/logs/")) continue;
++    const int file = open(path, O_RDONLY | O_CLOEXEC);
++    if (file < 0) continue;
++    const off_t size = lseek(file, 0, SEEK_END);
++    lseek(file, size > 3000 ? size - 3000 : 0, SEEK_SET);
++    const ssize_t got = read(file, g_text, 3000);
++    close(file);
++    if (got <= 0) return;
++    ssize_t from = 0;
++    if (size > 3000)
++      while (from < got && g_text[from] != '\n') ++from;
++    Line().Put("crash: the end of the game's own log, logs/").Put(std::strrchr(path, '/') + 1).Put(":").End();
++    [[maybe_unused]] const ssize_t written = write(STDERR_FILENO, g_text + from, size_t(got - from));
++    return;
++  }
++}
++
++const char* Name(int signal) {
++  switch (signal) {
++    case SIGSEGV: return "SIGSEGV";
++    case SIGBUS: return "SIGBUS";
++    case SIGILL: return "SIGILL";
++    case SIGFPE: return "SIGFPE";
++    case SIGABRT: return "SIGABRT";
++    default: return "signal";
++  }
++}
++
++void Write(int signal, const siginfo_t* info, const void* context, const char* note) {
++  ReadMaps();
++  Line l;
++  l.Put("crash: ").Put(Name(signal)).Put(" (").Number(signal).Put("), code ").Number(info ? info->si_code : 0);
++  if (info && signal != SIGABRT) Place(l.Put(", address 0x").Hex(uint64_t(info->si_addr)).Put(" = "), uint64_t(info->si_addr));
++  if (note) l.Put(", ").Put(note);
++  l.End();
++  char name[17]{};
++  prctl(PR_GET_NAME, name);
++  const auto* fiber = thread::Fiber::Current();
++  l.Put("crash: thread ").Number(syscall(SYS_gettid)).Put(" \"").Put(name).Put("\", fiber ");
++  if (fiber) l.Put("0x").Hex(uint64_t(fiber)).End();
++  else l.Put("none").End();
++#if REX_ARCH_AMD64 || (REX_PLATFORM_GNU_LINUX && REX_ARCH_ARM64)
++  if (!context) return;
++#if REX_ARCH_ARM64
++  const auto& g = static_cast<const ucontext_t*>(context)->uc_mcontext;
++  Place(l.Put("crash: at "), uint64_t(g.pc)).End();
++  Place(l.Put("crash: called from "), uint64_t(g.regs[30])).End();
++  for (int i = 0; i < 31; ++i) {
++    l.Put(i % 4 ? "  " : "crash:   ").Put("x").Number(i).Put(" ").Hex(uint64_t(g.regs[i]), 16);
++    if (i % 4 == 3 || i == 30) l.End();
++  }
++  uint64_t at = uint64_t(g.sp) & ~uint64_t(7);
++#else
++  const greg_t* g = static_cast<const ucontext_t*>(context)->uc_mcontext.gregs;
++  Place(l.Put("crash: at "), uint64_t(g[REG_RIP])).Put(", error 0x").Hex(uint64_t(g[REG_ERR])).End();
++  static constexpr struct { const char* name; int index; } kRegisters[] = {
++      {"rax", REG_RAX}, {"rbx", REG_RBX}, {"rcx", REG_RCX}, {"rdx", REG_RDX}, {"rsi", REG_RSI}, {"rdi", REG_RDI}, {"rbp", REG_RBP}, {"rsp", REG_RSP},
++      {"r8", REG_R8},   {"r9", REG_R9},   {"r10", REG_R10}, {"r11", REG_R11}, {"r12", REG_R12}, {"r13", REG_R13}, {"r14", REG_R14}, {"r15", REG_R15}};
++  for (int i = 0; i < 16; ++i) {
++    l.Put(i % 4 ? "  " : "crash:   ").Put(kRegisters[i].name).Put(" ").Hex(uint64_t(g[kRegisters[i].index]), 16);
++    if (i % 4 == 3) l.End();
++  }
++  // The stack: everything on it that points behind some code. Not every one is a caller: some are left from earlier calls.
++  uint64_t at = uint64_t(g[REG_RSP]) & ~uint64_t(7);
++#endif
++  const Region* stack = Find(at);
++  if (stack && !stack->read && stack + 1 < g_regions + g_region_count) {  // (run over its end, into the closed page)
++    Line().Put("crash: the stack is full").End();
++    at = stack->to;
++    stack = Find(at);
++  }
++  if (!stack || !stack->read) {
++    l.Put("crash: no stack to read").End();
++    return;
++  }
++  l.Put("crash: code addresses on the stack, the newest first (").Number(int64_t((stack->to - at) / 1024)).Put(" KB in use or above):").End();
++  int found = 0;
++  for (; at + 8 <= stack->to && found < 60; at += 8) {
++    uint64_t value;
++    std::memcpy(&value, reinterpret_cast<const void*>(at), 8);
++    const Region* r = value < 65536 ? nullptr : Find(value);
++    if (!r || !r->run) continue;
++    ++found;
++    Place(l.Put("crash:   "), value).End();
++  }
++#else
++  (void)context;
++#endif
++}
++
++void OnCrash(int signal, siginfo_t* info, void* context) { ReportCrash(signal, info, context, nullptr); }
++
++void FreeStack(void* stack) {
++  stack_t off{};
++  off.ss_flags = SS_DISABLE;
++  sigaltstack(&off, nullptr);
++  munmap(stack, kStack + size_t(getpagesize()));
++}
++}  // namespace
++
++void ReportCrash(int signal, siginfo_t* info, void* context, const char* note) {
++  const int error = errno;
++  const pid_t me = pid_t(syscall(SYS_gettid));
++  pid_t nobody = 0;
++  if (g_reporting.compare_exchange_strong(nobody, me)) {
++    Write(signal, info, context, note);
++    LogTail();
++    Line().Put("crash: end of the report").End();
++  } else if (nobody != me) {
++    sleep(5);  // (another thread is writing its report; the program ends with that one)
++  }
++  // Back to the system's own way. A fault comes again at the same instruction, so that a core shows it as it was; what was sent is sent again.
++  struct sigaction usual{};
++  usual.sa_handler = SIG_DFL;
++  sigaction(signal, &usual, nullptr);
++  if (!info || info->si_code <= 0) raise(signal);
++  errno = error;
++}
++
++void InstallCrashStack() {
++  if (!g_installed || pthread_getspecific(g_stack_key)) return;
++  const size_t page = size_t(getpagesize());
++  void* stack = mmap(nullptr, kStack + page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
++  if (stack == MAP_FAILED) return;
++  mprotect(stack, page, PROT_NONE);
++  stack_t use{};
++  use.ss_sp = static_cast<char*>(stack) + page;
++  use.ss_size = kStack;
++  if (sigaltstack(&use, nullptr) != 0 || pthread_setspecific(g_stack_key, stack) != 0) FreeStack(stack);
++}
++
++void InstallCrashReport() {
++  if (g_installed || pthread_key_create(&g_stack_key, FreeStack) != 0) return;
++  g_installed = true;
++  InstallCrashStack();
++  struct sigaction action{};
++  action.sa_sigaction = OnCrash;
++  sigemptyset(&action.sa_mask);
++  action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;  // (NODEFER: a fault in the report itself ends the program, by the system's own way)
++  for (int signal : kSignals) sigaction(signal, &action, nullptr);
++}
++}  // namespace rex
++
++#else
++
++namespace rex {
++void InstallCrashReport() {}
++void InstallCrashStack() {}
++void ReportCrash(int, siginfo_t*, void*, const char*) {}
++}  // namespace rex
++
++#endif
 diff --git a/src/core/dbg_posix.cpp b/src/core/dbg_posix.cpp
 index a8dcba2..9c9a608 100644
 --- a/src/core/dbg_posix.cpp
@@ -1483,6 +1990,229 @@ index 8aced51..2695fa6 100644
        signal_handlers_installed_ = false;
      }
    }
+diff --git a/src/core/fiber_mac.cpp b/src/core/fiber_mac.cpp
+new file mode 100644
+index 0000000..5496156
+--- /dev/null
++++ b/src/core/fiber_mac.cpp
+@@ -0,0 +1,217 @@
++/**
++ * @file        core/fiber_mac.cpp
++ * @brief       macOS backend for rex::thread::Fiber
++ *
++ * @license     BSD 3-Clause License (as the rest of rexglue)
++ */
++// makecontext/swapcontext are marked as obsolete on macOS, want _XOPEN_SOURCE (which hides other things) and ask the kernel for
++// the signal mask at every switch. The game switches all the time, so the registers a call must keep are changed over here:
++// that is all a switch between two stacks needs.
++
++#include <rex/platform.h>
++#if REX_PLATFORM_MAC
++
++#include <rex/thread/fiber.h>
++
++#include <algorithm>
++#include <cassert>
++#include <cstdint>
++#include <cstring>
++#include <mutex>
++#include <vector>
++
++#include <mach/mach.h>
++#include <sys/mman.h>
++#include <unistd.h>
++
++// void rex_mac_switch(void** from_sp, void* to_sp)
++extern "C" void rex_mac_switch(void** from_sp, void* to_sp);
++extern "C" void rex_mac_first();
++extern "C" void rex_mac_enter();
++
++#if REX_ARCH_ARM64
++// x19 to x30, d8 to d15, and FPCR: each fiber of the game remembers what rounding it has set (rex/ppc/context.h)
++asm(R"(
++.text
++.p2align 2
++.globl _rex_mac_switch
++_rex_mac_switch:
++    sub sp, sp, #176
++    stp x19, x20, [sp, #0]
++    stp x21, x22, [sp, #16]
++    stp x23, x24, [sp, #32]
++    stp x25, x26, [sp, #48]
++    stp x27, x28, [sp, #64]
++    stp x29, x30, [sp, #80]
++    stp d8, d9, [sp, #96]
++    stp d10, d11, [sp, #112]
++    stp d12, d13, [sp, #128]
++    stp d14, d15, [sp, #144]
++    mrs x9, fpcr
++    str x9, [sp, #160]
++    mov x9, sp
++    str x9, [x0]
++    mov sp, x1
++    ldp x19, x20, [sp, #0]
++    ldp x21, x22, [sp, #16]
++    ldp x23, x24, [sp, #32]
++    ldp x25, x26, [sp, #48]
++    ldp x27, x28, [sp, #64]
++    ldp x29, x30, [sp, #80]
++    ldp d8, d9, [sp, #96]
++    ldp d10, d11, [sp, #112]
++    ldp d12, d13, [sp, #128]
++    ldp d14, d15, [sp, #144]
++    ldr x9, [sp, #160]
++    msr fpcr, x9
++    add sp, sp, #176
++    ret
++.p2align 2
++.globl _rex_mac_first
++_rex_mac_first:
++    mov x29, #0
++    mov x30, #0
++    bl _rex_mac_enter
++    brk #1
++)");
++constexpr size_t kFrame = 176, kReturn = 88, kRounding = 160;
++static uint64_t Rounding() {
++  uint64_t r;
++  asm volatile("mrs %0, fpcr" : "=r"(r));
++  return r;
++}
++#elif REX_ARCH_AMD64
++// rbx, rbp, r12 to r15, and MXCSR, as above
++asm(R"(
++.text
++.p2align 4
++.globl _rex_mac_switch
++_rex_mac_switch:
++    pushq %rbp
++    pushq %rbx
++    pushq %r12
++    pushq %r13
++    pushq %r14
++    pushq %r15
++    subq $8, %rsp
++    stmxcsr (%rsp)
++    movq %rsp, (%rdi)
++    movq %rsi, %rsp
++    ldmxcsr (%rsp)
++    addq $8, %rsp
++    popq %r15
++    popq %r14
++    popq %r13
++    popq %r12
++    popq %rbx
++    popq %rbp
++    retq
++.p2align 4
++.globl _rex_mac_first
++_rex_mac_first:
++    xorl %ebp, %ebp
++    callq _rex_mac_enter
++    ud2
++)");
++constexpr size_t kFrame = 80, kReturn = 56, kRounding = 0;  // (after the ret the stack is a multiple of 16, as before a call)
++static uint64_t Rounding() { return __builtin_ia32_stmxcsr(); }
++#endif
++
++namespace rex::thread {
++
++namespace {
++// A fiber may destroy itself (see fiber_posix.cpp): the thread still stands on that stack then, so the stack waits here until
++// the thread is gone. (Its Mach port, held by us, answers no more then.)
++struct LeftStack {
++  void* stack;
++  size_t size;
++  mach_port_t thread;
++};
++std::mutex g_left_mutex;
++std::vector<LeftStack> g_left;
++
++void FreeLeftStacks() {
++  std::lock_guard<std::mutex> lock(g_left_mutex);
++  std::erase_if(g_left, [](const LeftStack& left) {
++    thread_basic_info_data_t info;
++    mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
++    if (thread_info(left.thread, THREAD_BASIC_INFO, reinterpret_cast<thread_info_t>(&info), &count) == KERN_SUCCESS)
++      return false;
++    mach_port_deallocate(mach_task_self(), left.thread);
++    munmap(left.stack, left.size);
++    return true;
++  });
++}
++}  // namespace
++
++thread_local Fiber* Fiber::tls_current_ = nullptr;
++
++Fiber* Fiber::ConvertCurrentThread() {
++  auto* f = new Fiber();
++  f->is_thread_fiber_ = true;
++  tls_current_ = f;
++  return f;
++}
++
++Fiber* Fiber::Create(size_t stack_size, void (*entry)(void*), void* arg) {
++  FreeLeftStacks();
++  // A page that can't be touched below the stack: running over its end is a crash there, not someone else's broken memory
++  const size_t page = static_cast<size_t>(getpagesize());
++  stack_size = std::max<size_t>(stack_size, 1024 * 1024);  // (what Windows reserves for each; only what is used costs memory)
++  const size_t size = ((stack_size + page - 1) & ~(page - 1)) + page;
++  void* stack = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
++  if (stack == MAP_FAILED)
++    return nullptr;
++  mprotect(stack, page, PROT_NONE);
++
++  auto* f = new Fiber();
++  f->entry_ = entry;
++  f->arg_ = arg;
++  f->stack_ = stack;
++  f->stack_size_ = size;
++  auto* frame = static_cast<uint8_t*>(stack) + size - kFrame;
++  std::memset(frame, 0, kFrame);
++  void (*first)() = &rex_mac_first;
++  std::memcpy(frame + kReturn, &first, sizeof(first));
++  const uint64_t rounding = Rounding();  // (as its maker has it, like getcontext)
++  std::memcpy(frame + kRounding, &rounding, sizeof(rounding));
++  f->sp_ = frame;
++  return f;
++}
++
++/*static*/ void Fiber::Trampoline() {
++  // tls_current_ was set by SwitchTo before the switch
++  Fiber* f = tls_current_;
++  f->entry_(f->arg_);
++}
++
++void Fiber::SwitchTo(Fiber* target) {
++  Fiber* from = tls_current_;
++  if (from == target)
++    return;
++  tls_current_ = target;
++  void* nowhere;  // (a fiber that destroyed itself never comes back)
++  rex_mac_switch(from ? &from->sp_ : &nowhere, target->sp_);
++}
++
++void Fiber::Destroy() {
++  FreeLeftStacks();
++  const bool running = this == tls_current_;
++  if (is_thread_fiber_ || running)
++    tls_current_ = nullptr;
++  if (stack_ && running) {
++    std::lock_guard<std::mutex> lock(g_left_mutex);
++    g_left.push_back({stack_, stack_size_, mach_thread_self()});  // (this holds the port's name as well)
++  } else if (stack_) {
++    munmap(stack_, stack_size_);
++  }
++  delete this;
++}
++
++void EnterFiber() { Fiber::Trampoline(); }
++
++}  // namespace rex::thread
++
++extern "C" void rex_mac_enter() { rex::thread::EnterFiber(); }
++
++#endif  // REX_PLATFORM_MAC
 diff --git a/src/core/fiber_posix.cpp b/src/core/fiber_posix.cpp
 index e7c53fd..be717ca 100644
 --- a/src/core/fiber_posix.cpp
@@ -1741,6 +2471,52 @@ index 00648e4..b31bc1e 100644
    return result;
  }
  
+diff --git a/src/core/logging.cpp b/src/core/logging.cpp
+index a91a38c..2520825 100644
+--- a/src/core/logging.cpp
++++ b/src/core/logging.cpp
+@@ -12,6 +12,7 @@
+ #include <algorithm>
+ #include <cctype>
+ #include <charconv>
++#include <cstdio>
+ #include <filesystem>
+ #include <mutex>
+ #include <unordered_map>
+@@ -71,7 +72,8 @@ LogConfig g_config;
+ 
+ std::filesystem::path NextSequentialLogPath(const std::filesystem::path& logs_dir,
+                                             std::string_view app_name) {
+-  std::filesystem::create_directories(logs_dir);
++  std::error_code made;  // (no place for it: InitLogging goes on without the file)
++  std::filesystem::create_directories(logs_dir, made);
+ 
+   int max_seq = 0;
+   std::string prefix = std::string(app_name) + "_";
+@@ -225,12 +227,17 @@ void InitLogging(const LogConfig& config) {
+     resolved_path = NextSequentialLogPath(log_dir, config.app_name).string();
+   }
+   if (!resolved_path.empty()) {
+-    auto sink = std::make_shared<spdlog::sinks::rotating_file_sink_mt>(
+-        resolved_path, static_cast<size_t>(REXCVAR_GET(log_max_file_size_mb)) * 1024 * 1024,
+-        static_cast<size_t>(REXCVAR_GET(log_max_files)), false);
+-    sink->set_level(spdlog::level::trace);
+-    sink->set_pattern(config.file_pattern);
+-    g_file_sink = sink;
++    try {
++      auto sink = std::make_shared<spdlog::sinks::rotating_file_sink_mt>(
++          resolved_path, static_cast<size_t>(REXCVAR_GET(log_max_file_size_mb)) * 1024 * 1024,
++          static_cast<size_t>(REXCVAR_GET(log_max_files)), false);
++      sink->set_level(spdlog::level::trace);
++      sink->set_pattern(config.file_pattern);
++      g_file_sink = sink;
++    } catch (const std::exception& e) {
++      // A log that cannot be written is no reason not to play
++      std::fprintf(stderr, "no log file: %s\n", e.what());
++    }
+   }
+ 
+   g_extra_sinks = config.extra_sinks;
 diff --git a/src/core/mapped_memory_posix.cpp b/src/core/mapped_memory_posix.cpp
 index 92c06c8..fdce1a5 100644
 --- a/src/core/mapped_memory_posix.cpp
@@ -1768,8 +2544,260 @@ index 92c06c8..fdce1a5 100644
  namespace rex::memory {
  
  class PosixMappedMemory : public MappedMemory {
+diff --git a/src/core/memory_mac.cpp b/src/core/memory_mac.cpp
+new file mode 100644
+index 0000000..11f9877
+--- /dev/null
++++ b/src/core/memory_mac.cpp
+@@ -0,0 +1,246 @@
++/**
++ * @file        core/memory_mac.cpp
++ * @brief       macOS memory: what memory_posix.cpp does on Linux, with Mach in place of /proc/self/maps
++ *
++ * @license     BSD 3-Clause License (as the rest of rexglue; written after memory_posix.cpp, Ben Vanik and Tom Clay)
++ */
++// What is different here:
++//  - Pages are 16 KB on Apple silicon (4 KB on Intel and under Rosetta). Requests that aren't whole pages are widened, and then
++//    only ever allow more, never less: a neighbour in the same page keeps what it had.
++//  - There is no MAP_FIXED_NOREPLACE, and mmap with MAP_FIXED throws away what was there. So a wanted place is first taken with
++//    mach_vm_allocate, which refuses when anything is in it.
++
++#include <rex/platform.h>
++#if REX_PLATFORM_MAC
++
++#include <algorithm>
++#include <atomic>
++#include <cerrno>
++#include <cstdio>
++#include <cstring>
++#include <string>
++
++#include <fcntl.h>
++#include <mach/mach.h>
++#include <mach/mach_vm.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++#include <rex/assert.h>
++#include <rex/memory/utils.h>
++
++namespace rex {
++namespace memory {
++namespace {
++
++int ToProt(PageAccess access) {
++  switch (access) {
++    case PageAccess::kNoAccess:
++      return PROT_NONE;
++    case PageAccess::kReadOnly:
++      return PROT_READ;
++    case PageAccess::kReadWrite:
++      return PROT_READ | PROT_WRITE;
++    case PageAccess::kExecuteReadOnly:
++      return PROT_READ | PROT_EXEC;
++    case PageAccess::kExecuteReadWrite:
++      return PROT_READ | PROT_WRITE | PROT_EXEC;
++    default:
++      assert_unhandled_case(access);
++      return PROT_NONE;
++  }
++}
++
++PageAccess FromVmProt(vm_prot_t p) {
++  if (p & VM_PROT_EXECUTE)
++    return p & VM_PROT_WRITE ? PageAccess::kExecuteReadWrite : PageAccess::kExecuteReadOnly;
++  if (p & VM_PROT_WRITE)
++    return PageAccess::kReadWrite;
++  return p & VM_PROT_READ ? PageAccess::kReadOnly : PageAccess::kNoAccess;
++}
++
++struct Region {
++  uintptr_t start = 0, end = 0;
++  vm_prot_t prot = 0;
++};
++
++// The mapping that holds the address, or the next one after it. (Called from the page fault handler too: a Mach call, no
++// memory is taken.)
++bool FindRegion(uintptr_t address, Region& out) {
++  mach_vm_address_t start = address;
++  mach_vm_size_t size = 0;
++  vm_region_basic_info_data_64_t info;
++  mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
++  mach_port_t object = MACH_PORT_NULL;
++  if (mach_vm_region(mach_task_self(), &start, &size, VM_REGION_BASIC_INFO_64,
++                     reinterpret_cast<vm_region_info_t>(&info), &count, &object) != KERN_SUCCESS)
++    return false;
++  out.start = static_cast<uintptr_t>(start);
++  out.end = static_cast<uintptr_t>(start + size);
++  out.prot = info.protection;
++  return true;
++}
++
++bool IsFullyMapped(uintptr_t begin, uintptr_t end) {
++  for (uintptr_t at = begin; at < end;) {
++    Region r;
++    if (!FindRegion(at, r) || r.start > at)
++      return false;
++    at = r.end;
++  }
++  return true;
++}
++// Takes a place for us, if nothing at all is in it (without VM_FLAGS_OVERWRITE Mach refuses otherwise)
++bool Take(uintptr_t begin, size_t length) {
++  mach_vm_address_t at = begin;
++  return mach_vm_allocate(mach_task_self(), &at, length, VM_FLAGS_FIXED) == KERN_SUCCESS;
++}
++
++uintptr_t PageDown(uintptr_t a) { return a & ~(static_cast<uintptr_t>(page_size()) - 1); }
++uintptr_t PageUp(uintptr_t a) { return PageDown(a + page_size() - 1); }
++
++// A page that the request only covers in part: whatever it allowed, and the request as well
++bool Widen(uintptr_t page, int prot) {
++  Region r;
++  if (!FindRegion(page, r) || r.start > page)
++    return false;
++  const int now = r.prot & (PROT_READ | PROT_WRITE | PROT_EXEC);
++  return (now | prot) == now ||
++         mprotect(reinterpret_cast<void*>(page), page_size(), now | prot) == 0;
++}
++
++bool ProtectRange(uintptr_t begin, uintptr_t end, int prot) {
++  const uintptr_t first = PageUp(begin), last = PageDown(end);
++  if (first < last &&
++      mprotect(reinterpret_cast<void*>(first), last - first, prot) != 0)
++    return false;
++  if (PageDown(begin) != first && !Widen(PageDown(begin), prot))
++    return false;
++  // (the page at the end, when it is not the one just done)
++  if (PageUp(end) != last && last >= first && (last != PageDown(begin) || first == PageDown(begin)))
++    return Widen(last, prot);
++  return true;
++}
++
++}  // namespace
++
++size_t page_size() {
++  static const size_t size = static_cast<size_t>(getpagesize());
++  return size;
++}
++size_t allocation_granularity() {
++  return page_size();
++}
++
++bool IsWritableExecutableMemorySupported() {
++  return false;  // (would need MAP_JIT; nothing here makes code while it runs)
++}
++
++void* AllocFixed(void* base_address, size_t length, AllocationType allocation_type,
++                 PageAccess access) {
++  const int prot = ToProt(access);
++  const bool commits = allocation_type != AllocationType::kReserve;
++  if (!base_address) {
++    void* result = mmap(nullptr, length, commits ? prot : PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
++    return result == MAP_FAILED ? nullptr : result;
++  }
++  const uintptr_t begin = reinterpret_cast<uintptr_t>(base_address), end = begin + length;
++  if (end <= begin)
++    return nullptr;
++  const uintptr_t first = PageDown(begin), last = PageUp(end);
++  if (IsFullyMapped(first, last))  // (the game's memory: mapped from the start, only what is allowed changes)
++    return commits && ProtectRange(begin, end, prot) ? base_address : nullptr;
++  if (!Take(first, last - first))
++    return nullptr;
++  return mprotect(reinterpret_cast<void*>(first), last - first, commits ? prot : PROT_NONE) == 0
++             ? base_address
++             : nullptr;
++}
++
++bool DeallocFixed(void* base_address, size_t length, DeallocationType deallocation_type) {
++  switch (deallocation_type) {
++    case DeallocationType::kDecommit:
++      if (mprotect(base_address, length, PROT_NONE) != 0)
++        return false;
++      (void)madvise(base_address, length, MADV_FREE);
++      return true;
++    case DeallocationType::kRelease:
++      return munmap(base_address, length) == 0;
++    default:
++      assert_always();
++      return false;
++  }
++}
++
++bool Protect(void* base_address, size_t length, PageAccess access, PageAccess* out_old_access) {
++  const uintptr_t begin = reinterpret_cast<uintptr_t>(base_address);
++  if (out_old_access) {
++    Region r;
++    *out_old_access =
++        FindRegion(begin, r) && r.start <= begin ? FromVmProt(r.prot) : PageAccess::kNoAccess;
++  }
++  return ProtectRange(begin, begin + length, ToProt(access));
++}
++
++bool QueryProtect(void* base_address, size_t& length, PageAccess& access_out) {
++  const uintptr_t begin = reinterpret_cast<uintptr_t>(base_address);
++  Region r;
++  access_out = PageAccess::kNoAccess;
++  length = 0;
++  if (!FindRegion(begin, r) || r.start > begin)
++    return false;
++  length = r.end - begin;
++  access_out = FromVmProt(r.prot);
++  return true;
++}
++
++FileMappingHandle CreateFileMappingHandle(const std::filesystem::path& /*path*/, size_t length,
++                                          PageAccess access, bool /*commit*/) {
++  // Names are 31 characters at most here, and only a moment long: it goes at once, the memory lives on through the handle.
++  static std::atomic<unsigned> number{0};
++  char name[32];
++  std::snprintf(name, sizeof(name), "/xx.%d.%u", static_cast<int>(getpid()), number++);
++  const bool writes = access == PageAccess::kReadWrite || access == PageAccess::kExecuteReadWrite;
++  const int fd = shm_open(name, (writes ? O_RDWR : O_RDONLY) | O_CREAT | O_EXCL, 0600);
++  if (fd < 0)
++    return kFileMappingHandleInvalid;
++  shm_unlink(name);
++  // (a page more: a view may not reach past the end here, and with 4 KB pages the one at 0xE0000000 begins 4 KB later)
++  if (ftruncate(fd, static_cast<off_t>(PageUp(length) + page_size())) != 0) {
++    close(fd);
++    return kFileMappingHandleInvalid;
++  }
++  return static_cast<FileMappingHandle>(fd);
++}
++
++void CloseFileMappingHandle(FileMappingHandle handle, const std::filesystem::path& /*path*/) {
++  close(static_cast<int>(handle));
++}
++
++// Only where nothing is: at 4 GB is this program itself, at 6 GB begin the system's shared libraries.
++void* MapFileView(FileMappingHandle handle, void* base_address, size_t length, PageAccess access,
++                  size_t file_offset) {
++  const uintptr_t begin = reinterpret_cast<uintptr_t>(base_address);
++  if (file_offset % page_size() != 0 || begin % page_size() != 0)
++    return nullptr;
++  if (base_address && !Take(begin, PageUp(length)))
++    return nullptr;
++  void* result = mmap(base_address, length, ToProt(access), MAP_SHARED | (base_address ? MAP_FIXED : 0),
++                      static_cast<int>(handle), static_cast<off_t>(file_offset));
++  if (result == MAP_FAILED) {
++    if (base_address)
++      munmap(base_address, PageUp(length));
++    return nullptr;
++  }
++  return result;
++}
++
++bool UnmapFileView(FileMappingHandle /*handle*/, void* base_address, size_t length) {
++  return munmap(base_address, length) == 0;
++}
++
++}  // namespace memory
++}  // namespace rex
++
++#endif  // REX_PLATFORM_MAC
 diff --git a/src/core/memory_posix.cpp b/src/core/memory_posix.cpp
-index fce701e..db4dd04 100644
+index fce701e..3166a7f 100644
 --- a/src/core/memory_posix.cpp
 +++ b/src/core/memory_posix.cpp
 @@ -3,6 +3,7 @@
@@ -1798,7 +2826,19 @@ index fce701e..db4dd04 100644
  #include <rex/platform.h>
  #include <rex/string.h>
  
-@@ -106,6 +111,65 @@ uint32_t ToPosixProtectFlags(PageAccess access) {
+@@ -85,7 +90,11 @@ size_t page_size() {
+   return getpagesize();
+ }
+ size_t allocation_granularity() {
++#if REX_PLATFORM_GNU_LINUX && REX_ARCH_ARM64
++  return 64 * 1024;  // (pages of 4, 16 or 64 KB: include/rex/system/xmemory.h, PhysicalHostOffset)
++#else
+   return page_size();
++#endif
+ }
+ 
+ uint32_t ToPosixProtectFlags(PageAccess access) {
+@@ -106,6 +115,65 @@ uint32_t ToPosixProtectFlags(PageAccess access) {
    }
  }
  
@@ -1864,7 +2904,7 @@ index fce701e..db4dd04 100644
  bool IsWritableExecutableMemorySupported() {
    return true;
  }
-@@ -234,9 +298,18 @@ void* AllocFixed(void* base_address, size_t length, AllocationType allocation_ty
+@@ -234,9 +302,18 @@ void* AllocFixed(void* base_address, size_t length, AllocationType allocation_ty
    }
  #endif
  
@@ -1886,7 +2926,7 @@ index fce701e..db4dd04 100644
    }
  #if defined(MAP_FIXED_NOREPLACE) && REX_PLATFORM_LINUX
    // Handle EEXIST: address already has a mapping (e.g., from prior Reserve)
-@@ -245,8 +318,9 @@ void* AllocFixed(void* base_address, size_t length, AllocationType allocation_ty
+@@ -245,8 +322,9 @@ void* AllocFixed(void* base_address, size_t length, AllocationType allocation_ty
        (allocation_type == AllocationType::kCommit ||
         allocation_type == AllocationType::kReserveCommit)) {
      // Verify the entire range is mapped before using mprotect
@@ -1898,7 +2938,7 @@ index fce701e..db4dd04 100644
          return base_address;
        }
      }
-@@ -260,7 +334,8 @@ bool DeallocFixed(void* base_address, size_t length, DeallocationType deallocati
+@@ -260,7 +338,8 @@ bool DeallocFixed(void* base_address, size_t length, DeallocationType deallocati
    switch (deallocation_type) {
      case DeallocationType::kDecommit: {
        // Decommit: remove access first, then release physical pages
@@ -1908,7 +2948,7 @@ index fce701e..db4dd04 100644
          return false;
        }
  #if defined(MADV_DONTNEED)
-@@ -269,7 +344,7 @@ bool DeallocFixed(void* base_address, size_t length, DeallocationType deallocati
+@@ -269,7 +348,7 @@ bool DeallocFixed(void* base_address, size_t length, DeallocationType deallocati
        return true;
      }
      case DeallocationType::kRelease: {
@@ -1917,7 +2957,7 @@ index fce701e..db4dd04 100644
      }
      default:
        // how we get here? :(
-@@ -289,7 +364,15 @@ bool Protect(void* base_address, size_t length, PageAccess access, PageAccess* o
+@@ -289,7 +368,15 @@ bool Protect(void* base_address, size_t length, PageAccess access, PageAccess* o
    //             This really shouldn't be an issue since VirtualProtect on Windows isn't truly
    //             atomic in a mutli-threaded process either, but it's something to be aware of.
    // Query old access before changing, if the caller needs it
@@ -1933,7 +2973,7 @@ index fce701e..db4dd04 100644
      LinuxMapEntry e;
      if (FindEntryForAddress(base_address, e)) {
        *out_old_access = PermsToPageAccess(e.perms);
-@@ -297,8 +380,8 @@ bool Protect(void* base_address, size_t length, PageAccess access, PageAccess* o
+@@ -297,8 +384,8 @@ bool Protect(void* base_address, size_t length, PageAccess access, PageAccess* o
    }
  #endif
  
@@ -1944,7 +2984,7 @@ index fce701e..db4dd04 100644
  }
  
  bool QueryProtect(void* base_address, size_t& length, PageAccess& access_out) {
-@@ -310,12 +393,22 @@ bool QueryProtect(void* base_address, size_t& length, PageAccess& access_out) {
+@@ -310,12 +397,22 @@ bool QueryProtect(void* base_address, size_t& length, PageAccess& access_out) {
    access_out = PageAccess::kNoAccess;
    length = 0;
  
@@ -1968,7 +3008,7 @@ index fce701e..db4dd04 100644
    length = static_cast<size_t>(e.end - addr);
    access_out = PermsToPageAccess(e.perms);
  
-@@ -377,16 +470,15 @@ FileMappingHandle CreateFileMappingHandle(const std::filesystem::path& path, siz
+@@ -377,16 +474,15 @@ FileMappingHandle CreateFileMappingHandle(const std::filesystem::path& path, siz
      shm_unlink(full_path.c_str());
      return kFileMappingHandleInvalid;
    }
@@ -1989,7 +3029,7 @@ index fce701e..db4dd04 100644
  }
  
  void* MapFileView(FileMappingHandle handle, void* base_address, size_t length, PageAccess access,
-@@ -407,15 +499,21 @@ void* MapFileView(FileMappingHandle handle, void* base_address, size_t length, P
+@@ -407,15 +503,21 @@ void* MapFileView(FileMappingHandle handle, void* base_address, size_t length, P
    }
  
    uint32_t prot = ToPosixProtectFlags(access);
@@ -2016,7 +3056,7 @@ index fce701e..db4dd04 100644
      return nullptr;
    }
  
-@@ -423,7 +521,7 @@ void* MapFileView(FileMappingHandle handle, void* base_address, size_t length, P
+@@ -423,7 +525,7 @@ void* MapFileView(FileMappingHandle handle, void* base_address, size_t length, P
  }
  
  bool UnmapFileView(FileMappingHandle handle, void* base_address, size_t length) {
@@ -2098,6 +3138,28 @@ index bb9e1cb..0fc05c9 100644
    ::MessageBoxW(nullptr, reinterpret_cast<const wchar_t*>(wide.c_str()), title, flags);
  }
  
+diff --git a/src/core/thread_mac.cpp b/src/core/thread_mac.cpp
+new file mode 100644
+index 0000000..0e518b7
+--- /dev/null
++++ b/src/core/thread_mac.cpp
+@@ -0,0 +1,16 @@
++// macOS gives a new thread 512 KB of stack (Windows 1 MB, Linux 8 MB), and std::thread can't ask for more. xx/linux/first.h, read before
++// every C++ file, sends each pthread_create here: 8 MB where nothing else is asked for, of which only what is touched is taken.
++#ifdef __APPLE__
++#undef pthread_create
++#include <pthread.h>
++extern "C" int xx_pthread_create(pthread_t* thread, const pthread_attr_t* given, void* (*run)(void*), void* with) {
++  if (given)
++    return pthread_create(thread, given, run, with);
++  pthread_attr_t own;
++  pthread_attr_init(&own);
++  pthread_attr_setstacksize(&own, 8u << 20);
++  const int error = pthread_create(thread, &own, run, with);
++  pthread_attr_destroy(&own);
++  return error;
++}
++#endif
 diff --git a/src/core/threading_posix.cpp b/src/core/threading_posix.cpp
 index e10e30b..414cafa 100644
 --- a/src/core/threading_posix.cpp
@@ -3898,7 +4960,7 @@ index 4351404..d7b8cdf 100644
      bool is_self_suspend = current_thread && current_thread == thread.get();
      if (is_self_suspend) {
 diff --git a/src/kernel/xboxkrnl/xboxkrnl_video.cpp b/src/kernel/xboxkrnl/xboxkrnl_video.cpp
-index 3e8e12d..c631e2e 100644
+index 3e8e12d..171ebe3 100644
 --- a/src/kernel/xboxkrnl/xboxkrnl_video.cpp
 +++ b/src/kernel/xboxkrnl/xboxkrnl_video.cpp
 @@ -3,6 +3,7 @@
@@ -3961,7 +5023,7 @@ index 3e8e12d..c631e2e 100644
      }
    }
    return uint32_t(std::clamp(configured_height, 480, 0x0FFF));
-@@ -81,6 +77,18 @@ float GetConfiguredVideoModeRefreshRate() {
+@@ -81,6 +77,19 @@ float GetConfiguredVideoModeRefreshRate() {
  }
  }  // namespace
  
@@ -3971,6 +5033,7 @@ index 3e8e12d..c631e2e 100644
 +std::atomic<int> device{0};
 +std::atomic<int> pads_off{0};
 +std::atomic<void (*)(const void*, const float*)> on_sound{nullptr};
++std::atomic<const float* (*)(const void*)> on_music{nullptr};
 +std::atomic<bool> away{false}, held{false}, closing{false};
 +std::atomic<void (*)(uint32_t, void*)> on_pad{nullptr};
 +std::atomic<uint16_t (*)(uint32_t, uint16_t)> on_keys{nullptr};
@@ -3980,7 +5043,16 @@ index 3e8e12d..c631e2e 100644
  namespace rex::kernel::xboxkrnl {
  using namespace rex::system;
  
-@@ -502,6 +510,8 @@ void VdSwap_entry(mapped_void buffer_ptr,      // ptr into primary ringbuffer
+@@ -234,7 +243,7 @@ void VdQueryVideoMode(X_VIDEO_MODE* video_mode) {
+   video_mode->display_width = display_width;
+   video_mode->display_height = display_height;
+   video_mode->is_interlaced = 0;
+-  video_mode->is_widescreen = display_width * 3 >= display_height * 4;
++  video_mode->is_widescreen = display_width * 3 > display_height * 4;
+   video_mode->is_hi_def = display_width >= 1280 || display_height >= 720;
+   video_mode->refresh_rate = refresh_rate_hz;
+   video_mode->video_standard = 1;  // NTSC
+@@ -502,6 +511,8 @@ void VdSwap_entry(mapped_void buffer_ptr,      // ptr into primary ringbuffer
                   frontbuffer_physical_address, uint32_t(*width), uint32_t(*height), dt_ms);
    }
  
@@ -3990,7 +5062,7 @@ index 3e8e12d..c631e2e 100644
    auto color_space = *color_space_ptr;
    assert_true(texture_format == rex::graphics::xenos::TextureFormat::k_8_8_8_8 ||
 diff --git a/src/system/CMakeLists.txt b/src/system/CMakeLists.txt
-index 4c9d2e0..d3badba 100644
+index 4c9d2e0..3c7c0f8 100644
 --- a/src/system/CMakeLists.txt
 +++ b/src/system/CMakeLists.txt
 @@ -1,3 +1,4 @@
@@ -4002,7 +5074,7 @@ index 4c9d2e0..d3badba 100644
  if(WIN32)
      target_link_libraries(rexruntime PRIVATE ws2_32)
  endif()
-+if(APPLE)
++if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64"))  # (Linux: on ARM)
 +    target_sources(rexruntime PRIVATE xmemory_mac.cpp)
 +endif()
  
@@ -4292,6 +5364,65 @@ index ca7f4e8..8de386f 100644
              rex::memory::PageAccess::kReadWrite) {
            unprotect_page = false;
          }
+diff --git a/src/system/xmemory_mac.cpp b/src/system/xmemory_mac.cpp
+new file mode 100644
+index 0000000..cc753a7
+--- /dev/null
++++ b/src/system/xmemory_mac.cpp
+@@ -0,0 +1,53 @@
++/**
++ * @file        system/xmemory_mac.cpp
++ * @brief       The console's 4 KB pages on a Mac with pages of 16 KB
++ *
++ * @license     BSD 3-Clause License (as the rest of rexglue)
++ */
++#include <rex/platform.h>
++#if REX_PLATFORM_MAC || (REX_PLATFORM_GNU_LINUX && REX_ARCH_ARM64)
++
++#include <algorithm>
++
++#include <rex/math.h>
++#include <rex/system/xmemory.h>
++
++namespace rex::memory {
++
++PageAccess ToPageAccess(uint32_t protect);  // (xmemory.cpp)
++
++// Pages of a heap that share a page of the Mac are not protected there one by one: all the game's memory is mapped for reading and
++// writing from the start, and what is allowed stands in the page table. Only an area that is made of whole pages and never given
++// back (the first 64 KB) is really closed. On a Mac with 4 KB pages none of this happens.
++bool BaseHeap::SharesHostPages() const { return page_size_ < rex::memory::page_size(); }
++
++void* BaseHeap::HostAlloc(uint8_t* address, uint32_t length, AllocationType type, PageAccess access) {
++  // (The game also reserves graphics memory without access and only takes it into use later: that stays open.)
++  const bool first_pages = heap_type_ == HeapType::kGuestVirtual && address == membase_ && access == PageAccess::kNoAccess &&
++                           length % rex::memory::page_size() == 0;
++  if (SharesHostPages() && !first_pages)
++    return address;
++  return ::rex::memory::AllocFixed(address, length, type, access);
++}
++
++// The most that any of the heap's pages in a page of the Mac allows
++PageAccess PhysicalHeap::SystemPageAccess(uint32_t system_page) const {
++  const uint32_t begin = system_page * system_page_size_;
++  const uint32_t first = rex::sat_sub(begin, host_address_offset()) >> page_size_shift_;
++  const uint32_t last =
++      std::min(rex::sat_sub(begin + system_page_size_ - 1, host_address_offset()) >> page_size_shift_,
++               uint32_t(page_table_.size()) - 1);
++  auto access = PageAccess::kNoAccess;
++  for (uint32_t i = first; i <= last; ++i) {
++    const auto a = ToPageAccess(page_table_[i].current_protect);
++    if (a == PageAccess::kReadWrite)
++      return a;
++    if (a != PageAccess::kNoAccess)
++      access = a;
++  }
++  return access;
++}
++
++}  // namespace rex::memory
++
++#endif  // REX_PLATFORM_MAC
 diff --git a/src/system/xsocket.cpp b/src/system/xsocket.cpp
 index 0b44e06..bee85a8 100644
 --- a/src/system/xsocket.cpp
@@ -4725,7 +5856,7 @@ index bf8252b..161c0b7 100644
          if (REXCVAR_GET(d3d12_adapter) >= 0) {
            if (adapter_index == REXCVAR_GET(d3d12_adapter)) {
 diff --git a/src/ui/imgui_drawer.cpp b/src/ui/imgui_drawer.cpp
-index d9364b5..4cb80f7 100644
+index d9364b5..45c5c66 100644
 --- a/src/ui/imgui_drawer.cpp
 +++ b/src/ui/imgui_drawer.cpp
 @@ -3,12 +3,14 @@
@@ -4743,7 +5874,18 @@ index d9364b5..4cb80f7 100644
  #include <cfloat>
  #include <cstring>
  #include <filesystem>
-@@ -408,7 +410,7 @@ void ImGuiDrawer::Draw(UIDrawContext& ui_draw_context) {
+@@ -72,6 +74,10 @@ void ImGuiDrawer::AddDialog(ImGuiDialog* dialog) {
+       presenter_->AddUIDrawerFromUIThread(this, z_order_);
+     }
+   }
++  // The others may all be passive, and the game may stand still: then nothing else asks for a picture with this one.
++  if (!dialogs_.empty() && presenter_) {
++    presenter_->RequestUIPaintFromUIThread();
++  }
+   dialogs_.push_back(dialog);
+ }
+ 
+@@ -408,7 +414,7 @@ void ImGuiDrawer::Draw(UIDrawContext& ui_draw_context) {
    // it now if needed.
    DetachIfLastDialogRemoved();
  
@@ -4753,7 +5895,7 @@ index d9364b5..4cb80f7 100644
      presenter_->RequestUIPaintFromUIThread();
    }
 diff --git a/src/ui/presenter.cpp b/src/ui/presenter.cpp
-index 86df903..76b59fb 100644
+index 86df903..fc4f668 100644
 --- a/src/ui/presenter.cpp
 +++ b/src/ui/presenter.cpp
 @@ -3,6 +3,7 @@
@@ -4775,7 +5917,7 @@ index 86df903..76b59fb 100644
  REXCVAR_DEFINE_BOOL(present_point_filter, false, "UI/Presenter",
                      "Use nearest-neighbour instead of bilinear for the final guest-output scale")
      .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
-@@ -987,6 +992,19 @@ Presenter::GuestOutputPaintFlow Presenter::GetGuestOutputPaintFlow(
+@@ -987,6 +992,27 @@ Presenter::GuestOutputPaintFlow Presenter::GetGuestOutputPaintFlow(
      flow.output_x = (int32_t(surface_width_in_paint_connection_) - int32_t(output_width)) / 2;
    }
  
@@ -4790,6 +5932,14 @@ index 86df903..76b59fb 100644
 +      flow.output_x = (int32_t(surface_width_in_paint_connection_) - int32_t(width)) / 2;
 +      flow.output_y = (int32_t(surface_height_in_paint_connection_) - int32_t(height)) / 2;
 +    }
++  }
++
++  // On a CRT (slug_crt.h): as wide as the screen, each line one line or two. The CRT itself makes it 4:3.
++  if (static const bool crt = std::getenv("SLUG_CRT") != nullptr; crt) {
++    output_width = surface_width_in_paint_connection_;
++    output_height = 480 * std::max(1u, surface_height_in_paint_connection_ / 480);
++    flow.output_x = 0;
++    flow.output_y = (int32_t(surface_height_in_paint_connection_) - int32_t(output_height)) / 2;
 +  }
 +
    // Convert the location from surface pixels (which have 1:1 aspect ratio
@@ -5629,8 +6779,395 @@ index f729067..72cf946 100644
        WindowDestructionReceiver destruction_receiver(this);
        OnFocusUpdate(bool(focus_event->in), destruction_receiver);
        if (destruction_receiver.IsWindowDestroyedOrClosed()) {
+diff --git a/src/ui/window_sdl.cpp b/src/ui/window_sdl.cpp
+new file mode 100644
+index 0000000..e340942
+--- /dev/null
++++ b/src/ui/window_sdl.cpp
+@@ -0,0 +1,381 @@
++// The game's window through SDL 3 (Mac): what window_gtk.cpp does on Linux
++#include <rex/ui/window_sdl.h>
++
++#include <algorithm>
++#include <atomic>
++#include <cstdlib>
++#include <iterator>
++#include <utility>
++#include <vector>
++
++#include <SDL3/SDL.h>
++#include <SDL3/SDL_metal.h>
++
++#include <rex/cvar.h>
++#include <rex/graphics/flags.h>
++#include <rex/graphics/video_mode_util.h>
++#include <rex/logging.h>
++#include <rex/ui/flags.h>
++#include <rex/ui/surface_mac.h>
++#include <rex/ui/virtual_key.h>
++
++namespace rex {
++namespace ui {
++
++namespace {
++
++// (as in window_gtk.cpp: the window's own setting, else the game's picture, else what was asked for)
++uint32_t ResolveSize(bool height, uint32_t requested) {
++  const int32_t own = height ? REXCVAR_GET(window_height) : REXCVAR_GET(window_width);
++  if (own > 0) return uint32_t(own);
++  if (rex::cvar::HasNonDefaultValue(height ? "window_height" : "window_width")) return requested;
++  const int32_t mode = height ? REXCVAR_GET(video_mode_height) : REXCVAR_GET(video_mode_width);
++  if (rex::cvar::HasNonDefaultValue(height ? "video_mode_height" : "video_mode_width") && mode > 0) {
++    return uint32_t(std::clamp(mode, 1, 8192));
++  }
++  int32_t preset_width = 0, preset_height = 0;
++  if (rex::graphics::video_mode_util::TryGetResolutionPresetFromCVar(preset_width, preset_height)) {
++    return uint32_t(std::clamp(height ? preset_height : preset_width, 1, 8192));
++  }
++  return requested;
++}
++
++VirtualKey TranslateKey(SDL_Keycode key) {
++  if (key >= SDLK_A && key <= SDLK_Z) return VirtualKey(uint16_t(VirtualKey::kA) + uint16_t(key - SDLK_A));
++  if (key >= SDLK_0 && key <= SDLK_9) return VirtualKey(uint16_t(VirtualKey::k0) + uint16_t(key - SDLK_0));
++  if (key >= SDLK_F1 && key <= SDLK_F12) return VirtualKey(uint16_t(VirtualKey::kF1) + uint16_t(key - SDLK_F1));
++  if (key >= SDLK_F13 && key <= SDLK_F24) return VirtualKey(uint16_t(VirtualKey::kF13) + uint16_t(key - SDLK_F13));
++  if (key >= SDLK_KP_1 && key <= SDLK_KP_9) return VirtualKey(uint16_t(VirtualKey::kNumpad1) + uint16_t(key - SDLK_KP_1));
++  static constexpr std::pair<SDL_Keycode, VirtualKey> kKeys[] = {
++      {SDLK_ESCAPE, VirtualKey::kEscape},      {SDLK_RETURN, VirtualKey::kReturn},
++      {SDLK_KP_ENTER, VirtualKey::kReturn},    {SDLK_SPACE, VirtualKey::kSpace},
++      {SDLK_TAB, VirtualKey::kTab},            {SDLK_BACKSPACE, VirtualKey::kBack},
++      {SDLK_DELETE, VirtualKey::kDelete},      {SDLK_INSERT, VirtualKey::kInsert},
++      {SDLK_HOME, VirtualKey::kHome},          {SDLK_END, VirtualKey::kEnd},
++      {SDLK_PAGEUP, VirtualKey::kPrior},       {SDLK_PAGEDOWN, VirtualKey::kNext},
++      {SDLK_LEFT, VirtualKey::kLeft},          {SDLK_RIGHT, VirtualKey::kRight},
++      {SDLK_UP, VirtualKey::kUp},              {SDLK_DOWN, VirtualKey::kDown},
++      {SDLK_LSHIFT, VirtualKey::kShift},       {SDLK_RSHIFT, VirtualKey::kShift},
++      {SDLK_LCTRL, VirtualKey::kControl},      {SDLK_RCTRL, VirtualKey::kControl},
++      {SDLK_LALT, VirtualKey::kMenu},          {SDLK_RALT, VirtualKey::kMenu},
++      {SDLK_LGUI, VirtualKey::kLWin},          {SDLK_RGUI, VirtualKey::kRWin},
++      {SDLK_APPLICATION, VirtualKey::kApps},   {SDLK_CAPSLOCK, VirtualKey::kCapital},
++      {SDLK_NUMLOCKCLEAR, VirtualKey::kNumLock}, {SDLK_SCROLLLOCK, VirtualKey::kScroll},
++      {SDLK_PRINTSCREEN, VirtualKey::kSnapshot}, {SDLK_PAUSE, VirtualKey::kPause},
++      {SDLK_KP_0, VirtualKey::kNumpad0},       {SDLK_KP_PLUS, VirtualKey::kAdd},
++      {SDLK_KP_MINUS, VirtualKey::kSubtract},  {SDLK_KP_MULTIPLY, VirtualKey::kMultiply},
++      {SDLK_KP_DIVIDE, VirtualKey::kDivide},   {SDLK_KP_PERIOD, VirtualKey::kDecimal},
++      {SDLK_GRAVE, VirtualKey::kOem3},         {SDLK_MINUS, VirtualKey::kOemMinus},
++      {SDLK_EQUALS, VirtualKey::kOemPlus},     {SDLK_COMMA, VirtualKey::kOemComma},
++      {SDLK_PERIOD, VirtualKey::kOemPeriod},   {SDLK_SEMICOLON, VirtualKey::kOem1},
++      {SDLK_SLASH, VirtualKey::kOem2},         {SDLK_BACKSLASH, VirtualKey::kOem5},
++      {SDLK_LEFTBRACKET, VirtualKey::kOem4},   {SDLK_RIGHTBRACKET, VirtualKey::kOem6},
++      {SDLK_APOSTROPHE, VirtualKey::kOem7}};
++  for (const auto& [from, to] : kKeys) {
++    if (from == key) return to;
++  }
++  return VirtualKey::kNone;
++}
++
++bool Hidden() {  // (tests)
++  static const bool hidden = std::getenv("MSXX_HIDDEN") != nullptr;
++  return hidden;
++}
++
++std::vector<SDLWindow*> g_windows;
++std::atomic<bool> g_keys_held[256];
++std::atomic<int> g_screen_width{1280}, g_screen_height{800};
++
++// The time between two pictures of the window's screen
++uint64_t PictureTime(SDL_Window* window) {
++  const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
++  return uint64_t(1e9 / (mode && mode->refresh_rate >= 24 ? mode->refresh_rate : 60.0));
++}
++
++}  // namespace
++
++bool KeyHeld(int windows_key) { return windows_key > 0 && windows_key < 256 && g_keys_held[windows_key]; }
++int ScreenSize(bool height) { return height ? g_screen_height : g_screen_width; }
++void NoteScreen() {
++  const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
++  if (!mode || mode->w <= 0 || mode->h <= 0) return;
++  const float density = mode->pixel_density > 0 ? mode->pixel_density : 1.0f;
++  g_screen_width = int(float(mode->w) * density + 0.5f);
++  g_screen_height = int(float(mode->h) * density + 0.5f);
++}
++
++bool MetalLayerSurface::GetSizeImpl(uint32_t& width_out, uint32_t& height_out) const {
++  int width = 0, height = 0;
++  if (!SDL_GetWindowSizeInPixels(window_, &width, &height)) return false;
++  width_out = uint32_t(std::max(width, 0));
++  height_out = uint32_t(std::max(height, 0));
++  return true;
++}
++
++std::unique_ptr<Window> Window::Create(WindowedAppContext& app_context, const std::string_view title,
++                                       uint32_t desired_logical_width, uint32_t desired_logical_height) {
++  return std::make_unique<SDLWindow>(app_context, title, ResolveSize(false, desired_logical_width),
++                                     ResolveSize(true, desired_logical_height));
++}
++
++std::unique_ptr<MenuItem> MenuItem::Create(Type type, const std::string& text, const std::string& hotkey,
++                                           std::function<void()> callback) {
++  return std::make_unique<SDLMenuItem>(type, text, hotkey, std::move(callback));
++}
++
++SDLWindow::SDLWindow(WindowedAppContext& app_context, const std::string_view title,
++                     uint32_t desired_logical_width, uint32_t desired_logical_height)
++    : Window(app_context, title, desired_logical_width, desired_logical_height) {
++  g_windows.push_back(this);
++}
++
++SDLWindow::~SDLWindow() {
++  EnterDestructor();
++  std::erase(g_windows, this);
++  DestroyWindow();
++}
++
++void SDLWindow::DestroyWindow() {
++  // (null first: SDL sends events while it closes the window)
++  SDL_Window* window = std::exchange(window_, nullptr);
++  if (void* view = std::exchange(view_, nullptr)) SDL_Metal_DestroyView(view);
++  if (window) SDL_DestroyWindow(window);
++}
++
++bool SDLWindow::IsMaximized() const { return window_ && (SDL_GetWindowFlags(window_) & SDL_WINDOW_MAXIMIZED); }
++
++uint32_t SDLWindow::GetLatestDpiImpl() const {
++  const float density = window_ ? SDL_GetWindowPixelDensity(window_) : 1.0f;
++  return uint32_t(float(GetMediumDpi()) * (density > 0 ? density : 1.0f) + 0.5f);
++}
++
++bool SDLWindow::OpenImpl() {
++  NoteScreen();
++  SDL_WindowFlags flags = SDL_WINDOW_METAL | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN;
++  window_ = SDL_CreateWindow(GetTitle().c_str(), int(GetDesiredLogicalWidth()), int(GetDesiredLogicalHeight()), flags);
++  if (!window_) {
++    REXLOG_ERROR("SDLWindow: no window: {}", SDL_GetError());
++    return false;
++  }
++  view_ = SDL_Metal_CreateView(window_);
++  if (!view_) {
++    REXLOG_ERROR("SDLWindow: no Metal view: {}", SDL_GetError());
++    DestroyWindow();
++    return false;
++  }
++  if (const int32_t wanted = REXCVAR_GET(monitor); wanted > 0) {
++    int count = 0;
++    if (SDL_DisplayID* displays = SDL_GetDisplays(&count)) {
++      if (wanted <= count) {
++        const int place = int(SDL_WINDOWPOS_CENTERED_DISPLAY(displays[wanted - 1]));
++        SDL_SetWindowPosition(window_, place, place);
++      }
++      SDL_free(displays);
++    }
++  }
++  if (!Hidden()) {
++    if (IsFullscreen()) SDL_SetWindowFullscreen(window_, true);
++    SDL_ShowWindow(window_);
++    SDL_RaiseWindow(window_);
++  }
++  // (whatever order SDL sends its events in, the common Window class has to know the first state now)
++  WindowDestructionReceiver destruction_receiver(this);
++  HandleSize(destruction_receiver);
++  if (destruction_receiver.IsWindowDestroyedOrClosed()) return true;
++  if (SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS) OnFocusUpdate(true, destruction_receiver);
++  return true;
++}
++
++void SDLWindow::RequestCloseImpl() {
++  SDL_Event event{};
++  event.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
++  event.window.windowID = SDL_GetWindowID(window_);
++  SDL_PushEvent(&event);
++}
++
++void SDLWindow::ApplyNewFullscreen() {
++  if (!Hidden()) SDL_SetWindowFullscreen(window_, IsFullscreen());  // (the new size comes as an event)
++}
++
++void SDLWindow::ApplyNewTitle() { SDL_SetWindowTitle(window_, GetTitle().c_str()); }
++
++void SDLWindow::ApplyNewCursorVisibility(CursorVisibility) {
++  last_mouse_ms_ = SDL_GetTicks();
++  if (GetCursorVisibility() == CursorVisibility::kHidden) SDL_HideCursor();
++  else SDL_ShowCursor();
++}
++
++void SDLWindow::FocusImpl() {
++  if (!Hidden()) SDL_RaiseWindow(window_);
++}
++
++std::unique_ptr<Surface> SDLWindow::CreateSurfaceImpl(Surface::TypeFlags allowed_types) {
++  void* layer = view_ ? SDL_Metal_GetLayer(view_) : nullptr;
++  if (!layer || !(allowed_types & Surface::kTypeFlag_MetalLayer)) {
++    REXLOG_ERROR("SDLWindow: no Metal layer to draw to (layer {}, allowed types {:X})", layer != nullptr, allowed_types);
++    return nullptr;
++  }
++  return std::make_unique<MetalLayerSurface>(window_, layer);
++}
++
++int SDLWindow::Idle() {
++  int sleep = 100;
++  const auto windows = g_windows;  // (painting may close one)
++  for (SDLWindow* w : windows) {
++    if (std::find(g_windows.begin(), g_windows.end(), w) == g_windows.end() || !w->window_) continue;
++    if (w->GetCursorVisibility() == CursorVisibility::kAutoHidden && w->HasFocus() && SDL_CursorVisible() &&
++        SDL_GetTicks() - w->last_mouse_ms_ > kDefaultCursorAutoHideMilliseconds) {
++      SDL_HideCursor();
++    }
++    if (!w->paint_requested_) continue;
++    // (the screen may show pictures without waiting; an open menu asks for the next one at once)
++    const uint64_t now = SDL_GetTicksNS(), next = w->last_paint_ns_ + PictureTime(w->window_) * 9 / 10;
++    if (now < next) {
++      sleep = std::min(sleep, int((next - now + 999999) / 1000000));
++      continue;
++    }
++    w->paint_requested_ = false;
++    w->last_paint_ns_ = now;
++    w->OnPaint();
++    sleep = 0;  // (whoever asked again meanwhile gets the right time in the next round)
++  }
++  return sleep;
++}
++
++void SDLWindow::HandleEvent(const SDL_Event& event) {
++  const auto windows = g_windows;
++  if (event.type == SDL_EVENT_QUIT) {  // (Command+Q, or the program is asked to end)
++    for (SDLWindow* w : windows) {
++      if (std::find(g_windows.begin(), g_windows.end(), w) != g_windows.end()) w->RequestClose();
++    }
++    return;
++  }
++  if (event.type >= SDL_EVENT_DISPLAY_FIRST && event.type <= SDL_EVENT_DISPLAY_LAST) NoteScreen();
++  SDL_Window* target = SDL_GetWindowFromEvent(&event);
++  if (!target) return;
++  for (SDLWindow* w : windows) {
++    if (w->window_ == target) {
++      w->Handle(event);
++      return;
++    }
++  }
++}
++
++void SDLWindow::Close() {
++  WindowDestructionReceiver destruction_receiver(this);
++  OnBeforeClose(destruction_receiver);
++  if (destruction_receiver.IsWindowDestroyed()) return;
++  DestroyWindow();
++  OnAfterClose();
++}
++
++void SDLWindow::HandleSize(WindowDestructionReceiver& destruction_receiver) {
++  int width = 0, height = 0;
++  if (window_ && SDL_GetWindowSizeInPixels(window_, &width, &height)) {
++    OnActualSizeUpdate(uint32_t(std::max(width, 0)), uint32_t(std::max(height, 0)), destruction_receiver);
++  }
++}
++
++// Nothing may touch *this after a listener was called: the window may be gone
++void SDLWindow::Handle(const SDL_Event& event) {
++  if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
++    Close();
++    return;
++  }
++  WindowDestructionReceiver destruction_receiver(this);
++  switch (event.type) {
++    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
++      HandleSize(destruction_receiver);
++      break;
++    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: {
++      UISetupEvent e(this);
++      OnDpiChanged(e, destruction_receiver);
++      if (!destruction_receiver.IsWindowDestroyedOrClosed()) HandleSize(destruction_receiver);
++    } break;
++    case SDL_EVENT_WINDOW_DISPLAY_CHANGED: {
++      NoteScreen();
++      MonitorUpdateEvent e(this, false);
++      OnMonitorUpdate(e);
++    } break;
++    case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
++    case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:  // (the green button)
++      OnDesiredFullscreenUpdate(event.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN);
++      break;
++    case SDL_EVENT_WINDOW_EXPOSED:
++      paint_requested_ = true;
++      break;
++    case SDL_EVENT_WINDOW_FOCUS_GAINED:
++      OnFocusUpdate(true, destruction_receiver);
++      break;
++    case SDL_EVENT_WINDOW_FOCUS_LOST:
++      for (auto& held : g_keys_held) held = false;
++      OnFocusUpdate(false, destruction_receiver);
++      break;
++    case SDL_EVENT_KEY_DOWN:
++    case SDL_EVENT_KEY_UP:
++      HandleKey(event, destruction_receiver);
++      break;
++    case SDL_EVENT_MOUSE_MOTION:
++    case SDL_EVENT_MOUSE_BUTTON_DOWN:
++    case SDL_EVENT_MOUSE_BUTTON_UP:
++    case SDL_EVENT_MOUSE_WHEEL:
++      HandleMouse(event, destruction_receiver);
++      break;
++    default:
++      break;
++  }
++}
++
++void SDLWindow::HandleKey(const SDL_Event& event, WindowDestructionReceiver& destruction_receiver) {
++  // (as if Shift weren't held: "1", not "!")
++  const VirtualKey key = TranslateKey(SDL_GetKeyFromScancode(event.key.scancode, SDL_KMOD_NONE, false));
++  if (const uint16_t number = uint16_t(key); number && number < 256) g_keys_held[number] = event.key.down;
++  const SDL_Keymod mod = event.key.mod;
++  const bool shift = mod & SDL_KMOD_SHIFT, ctrl = mod & SDL_KMOD_CTRL, alt = mod & SDL_KMOD_ALT, super = mod & SDL_KMOD_GUI;
++  KeyEvent e(this, key, 1, event.key.repeat || !event.key.down, shift, ctrl, alt, super);
++  if (!event.key.down) {
++    OnKeyUp(e, destruction_receiver);
++    return;
++  }
++  OnKeyDown(e, destruction_receiver);
++  if (destruction_receiver.IsWindowDestroyedOrClosed()) return;
++  // The letter it writes; keys that write none have one of the two high bits. (Command+letter is a command.)
++  const SDL_Keycode text = SDL_GetKeyFromScancode(event.key.scancode, mod, false);
++  if (!text || super || (text & (SDLK_SCANCODE_MASK | SDLK_EXTENDED_MASK)) || text > 0xFFFF) return;
++  KeyEvent written(this, VirtualKey(text), 1, false, shift, ctrl, alt, super);
++  OnKeyChar(written, destruction_receiver);
++}
++
++void SDLWindow::HandleMouse(const SDL_Event& event, WindowDestructionReceiver& destruction_receiver) {
++  last_mouse_ms_ = SDL_GetTicks();
++  if (GetCursorVisibility() == CursorVisibility::kAutoHidden && !SDL_CursorVisible()) SDL_ShowCursor();
++  // (SDL counts in points, the window in the screen's pixels)
++  const float density = SDL_GetWindowPixelDensity(window_);
++  const auto at = [&](float v) { return int32_t(v * density); };
++  const auto button = [&] {
++    switch (event.button.button) {
++      case SDL_BUTTON_LEFT: return MouseEvent::Button::kLeft;
++      case SDL_BUTTON_MIDDLE: return MouseEvent::Button::kMiddle;
++      case SDL_BUTTON_RIGHT: return MouseEvent::Button::kRight;
++      case SDL_BUTTON_X1: return MouseEvent::Button::kX1;
++      case SDL_BUTTON_X2: return MouseEvent::Button::kX2;
++      default: return MouseEvent::Button::kNone;
++    }
++  };
++  if (event.type == SDL_EVENT_MOUSE_MOTION) {
++    MouseEvent e(this, MouseEvent::Button::kNone, at(event.motion.x), at(event.motion.y));
++    OnMouseMove(e, destruction_receiver);
++  } else if (event.type == SDL_EVENT_MOUSE_WHEEL) {
++    MouseEvent e(this, MouseEvent::Button::kNone, at(event.wheel.mouse_x), at(event.wheel.mouse_y),
++                 int32_t(event.wheel.x * float(MouseEvent::kScrollPerDetent)),
++                 int32_t(event.wheel.y * float(MouseEvent::kScrollPerDetent)));
++    OnMouseWheel(e, destruction_receiver);
++  } else {
++    MouseEvent e(this, button(), at(event.button.x), at(event.button.y));
++    if (event.button.down) OnMouseDown(e, destruction_receiver);
++    else OnMouseUp(e, destruction_receiver);
++  }
++}
++
++}  // namespace ui
++}  // namespace rex
 diff --git a/src/ui/window_win.cpp b/src/ui/window_win.cpp
-index fcb4ed2..f2d8cfa 100644
+index fcb4ed2..bcef50b 100644
 --- a/src/ui/window_win.cpp
 +++ b/src/ui/window_win.cpp
 @@ -3,6 +3,7 @@
@@ -5641,7 +7178,20 @@ index fcb4ed2..f2d8cfa 100644
   * Released under the BSD license - see LICENSE in the root for more details. *
   ******************************************************************************
   *
-@@ -316,7 +317,7 @@ bool Win32Window::OpenImpl() {
+@@ -301,6 +302,12 @@ bool Win32Window::OpenImpl() {
+     }
+   }
+ 
++  // The CRT (slug_crt.h): "x y width height ..."
++  if (const char* crt = std::getenv("SLUG_CRT")) {
++    int x = 0, y = 0;
++    if (std::sscanf(crt, "%d %d", &x, &y) == 2) SetWindowPos(hwnd_, nullptr, x, y, 320, 200, SWP_NOZORDER | SWP_NOACTIVATE);
++  }
++
+   if (IsFullscreen()) {
+     // Go fullscreen after setting up everything related to the placement of the
+     // non-fullscreen window.
+@@ -316,7 +323,7 @@ bool Win32Window::OpenImpl() {
    }
  
    // Finally show the window.
@@ -5650,7 +7200,7 @@ index fcb4ed2..f2d8cfa 100644
  
    // Report the initial actual state after opening, messages for which might
    // have missed if they were processed during CreateWindowExW when the HWND was
-@@ -624,6 +625,13 @@ std::unique_ptr<Surface> Win32Window::CreateSurfaceImpl(Surface::TypeFlags allow
+@@ -624,6 +631,13 @@ std::unique_ptr<Surface> Win32Window::CreateSurfaceImpl(Surface::TypeFlags allow
  }
  
  void Win32Window::RequestPaintImpl() {
@@ -5664,7 +7214,7 @@ index fcb4ed2..f2d8cfa 100644
    InvalidateRect(hwnd_, nullptr, FALSE);
  }
  
-@@ -778,7 +786,8 @@ void Win32Window::ApplyFullscreenEntry(WindowDestructionReceiver& destruction_re
+@@ -778,7 +792,8 @@ void Win32Window::ApplyFullscreenEntry(WindowDestructionReceiver& destruction_re
    SetWindowPos(hwnd_, HWND_TOP, monitor_info.rcMonitor.left, monitor_info.rcMonitor.top,
                 monitor_info.rcMonitor.right - monitor_info.rcMonitor.left,
                 monitor_info.rcMonitor.bottom - monitor_info.rcMonitor.top,
@@ -5674,6 +7224,59 @@ index fcb4ed2..f2d8cfa 100644
    if (destruction_receiver.IsWindowDestroyedOrClosed()) {
      if (!destruction_receiver.IsWindowDestroyed()) {
        EndBatchedSizeUpdate(destruction_receiver);
+diff --git a/src/ui/windowed_app_context_sdl.cpp b/src/ui/windowed_app_context_sdl.cpp
+new file mode 100644
+index 0000000..5208a43
+--- /dev/null
++++ b/src/ui/windowed_app_context_sdl.cpp
+@@ -0,0 +1,47 @@
++// The main thread's loop through SDL 3 (Mac)
++#include <rex/ui/window_sdl.h>
++#include <rex/ui/windowed_app_context_sdl.h>
++
++#include <cstdio>
++#include <cstdlib>
++
++#include <SDL3/SDL.h>
++
++namespace rex {
++namespace ui {
++
++bool SDLWindowedAppContext::Start() {
++  // (a hidden test: no picture in the Dock, and it doesn't take the keys away from others)
++  if (std::getenv("MSXX_HIDDEN")) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
++  if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
++    std::fprintf(stderr, "SDL's window system does not start: %s\n", SDL_GetError());
++    return false;
++  }
++  NoteScreen();
++  return true;
++}
++void SDLWindowedAppContext::End() { SDL_Quit(); }
++
++void SDLWindowedAppContext::NotifyUILoopOfPendingFunctions() {
++  if (functions_pending_.exchange(true)) return;
++  SDL_Event wake{};
++  wake.type = SDL_EVENT_USER;  // (only wakes the loop; should the queue be full, the loop looks by itself soon after)
++  SDL_PushEvent(&wake);
++}
++
++void SDLWindowedAppContext::RunMainSDLLoop() {
++  while (!quit_ && !HasQuitFromUIThread()) {
++    // (before the functions run: one that arrives meanwhile wakes the loop again)
++    if (functions_pending_.exchange(false)) ExecutePendingFunctionsFromUIThread();
++    if (quit_) break;
++    const int sleep = functions_pending_ ? 0 : SDLWindow::Idle();
++    SDL_Event event;
++    for (bool got = SDL_WaitEventTimeout(&event, sleep); got && !quit_; got = SDL_PollEvent(&event)) {
++      SDLWindow::HandleEvent(event);
++    }
++  }
++  QuitFromUIThread();
++}
++
++}  // namespace ui
++}  // namespace rex
 diff --git a/src/ui/windowed_app_context_win.cpp b/src/ui/windowed_app_context_win.cpp
 index d18820d..a252e74 100644
 --- a/src/ui/windowed_app_context_win.cpp
@@ -5715,6 +7318,51 @@ index d18820d..a252e74 100644
    }
  
    // Create the message-only window for executing pending functions - using a
+diff --git a/src/ui/windowed_app_main_mac.cpp b/src/ui/windowed_app_main_mac.cpp
+new file mode 100644
+index 0000000..0669a5d
+--- /dev/null
++++ b/src/ui/windowed_app_main_mac.cpp
+@@ -0,0 +1,39 @@
++// The Mac's program start: like windowed_app_main_posix.cpp, with SDL 3 instead of GTK
++#include <algorithm>
++#include <cstdlib>
++#include <map>
++#include <memory>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include <rex/cvar.h>
++#include <rex/logging.h>
++#include <rex/ui/windowed_app.h>
++#include <rex/ui/windowed_app_context_sdl.h>
++
++int main(int argc, char** argv) {
++  if (!rex::ui::SDLWindowedAppContext::Start()) return EXIT_FAILURE;
++
++  auto remaining = rex::cvar::Init(argc, argv);
++  rex::cvar::ApplyEnvironment();
++  rex::InitLoggingEarly();
++
++  int result = EXIT_FAILURE;
++  {
++    rex::ui::SDLWindowedAppContext app_context;
++    std::unique_ptr<rex::ui::WindowedApp> app = rex::ui::GetWindowedAppCreator()(app_context);
++    const auto& names = app->GetPositionalOptions();
++    std::map<std::string, std::string> parsed;
++    for (size_t i = 0; i < std::min(remaining.size(), names.size()); ++i) parsed[names[i]] = remaining[i];
++    app->SetParsedArguments(std::move(parsed));
++    if (app->OnInitialize()) {
++      app_context.RunMainSDLLoop();
++      result = EXIT_SUCCESS;
++    }
++    app->InvokeOnDestroy();
++  }
++  rex::ShutdownLogging();
++  rex::ui::SDLWindowedAppContext::End();
++  return result;
++}
 diff --git a/src/ui/windowed_app_main_posix.cpp b/src/ui/windowed_app_main_posix.cpp
 index ebabe7f..62b81b3 100644
 --- a/src/ui/windowed_app_main_posix.cpp
@@ -5744,7 +7392,7 @@ index ebabe7f..62b81b3 100644
    // we'll still get an X11 (Xwayland) window
    setenv("GDK_BACKEND", "x11", 1);
 diff --git a/thirdparty/CMakeLists.txt b/thirdparty/CMakeLists.txt
-index b5641c4..4eabe5b 100644
+index b5641c4..fce20d9 100644
 --- a/thirdparty/CMakeLists.txt
 +++ b/thirdparty/CMakeLists.txt
 @@ -1,3 +1,4 @@
@@ -5816,6 +7464,18 @@ index b5641c4..4eabe5b 100644
  
  # Common defines for both libraries
  set(FFMPEG_COMMON_DEFINES
+@@ -590,6 +607,11 @@ target_include_directories(libavutil
+ )
+ target_compile_definitions(libavutil PRIVATE ${FFMPEG_COMMON_DEFINES})
+ target_compile_options(libavutil PRIVATE -w)  # Suppress warnings in third-party code
++if(IS_ARM64 AND UNIX AND NOT APPLE AND NOT ANDROID)  # (FFmpeg's settings there expect arc4random, which glibc has only since 2.36)
++    file(CONFIGURE OUTPUT "${FFMPEG_OVERLAY_BUILD_DIR}/arc4random.h" @ONLY CONTENT
++"#include <sys/random.h>\nstatic inline unsigned slug_random(void) { unsigned n = 0; while (getrandom(&n, sizeof n, 0) != sizeof n); return n; }\n#define arc4random slug_random\n")
++    set_source_files_properties(${FFMPEG_DIR}/libavutil/random_seed.c PROPERTIES COMPILE_OPTIONS "-include;${FFMPEG_OVERLAY_BUILD_DIR}/arc4random.h")
++endif()
+ if(WIN32)
+     target_link_libraries(libavutil PRIVATE bcrypt)
+ endif()
 diff --git a/thirdparty/crypto/sha256.cpp b/thirdparty/crypto/sha256.cpp
 index f63fb2a..f4b2a34 100644
 --- a/thirdparty/crypto/sha256.cpp

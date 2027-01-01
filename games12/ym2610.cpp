@@ -8,6 +8,7 @@
  * samples are read from the V ROMs, which on the Neo Geo serve both
  * ADPCM-A and ADPCM-B.
  */
+#include "../shared/slug_parts.h"
 #include "ymfm_opn.h"
 #include <stdio.h>
 #include <stdint.h>
@@ -35,6 +36,8 @@ public:
 };
 
 neogeo_ym *s_chip;
+slug::SoundParts s_parts; // Music volume and Effects volume
+const uint8_t *s_ram;     // The Z80's
 
 }
 
@@ -46,6 +49,12 @@ void ym2610_init(const uint8_t *const *vroms, const size_t *sizes, int n) {
     for (int i = 0; i < s_chip->nvrom; i++) { s_chip->vrom[i] = vroms[i]; s_chip->vsize[i] = sizes[i]; }
     s_chip->chip.set_fidelity(ymfm::OPN_FIDELITY_MED);
     s_chip->chip.reset();
+}
+
+// The game's sound program and the RAM it works in
+void ym2610_program(const uint8_t *m1, size_t size, const uint8_t *ram) {
+    s_parts.Program(m1, size);
+    s_ram = ram;
 }
 
 // Preserve ADPCM end flags and playback progress along with the synthesis state. Compare the byte count with this YMFM
@@ -65,6 +74,7 @@ int ym2610_snapshot(FILE *file, int saving) {
         return -1;
     ymfm::ymfm_saved_state restore(data, false);
     s_chip->chip.save_restore(restore);
+    s_parts.Loaded(s_ram);
     return 0;
 }
 
@@ -73,7 +83,9 @@ void ym2610_reset(void) {
 }
 
 void ym2610_write(int port, uint8_t v) {
-    if (s_chip) s_chip->chip.write((uint32_t)port, v);
+    if (!s_chip) return;
+    s_chip->chip.write((uint32_t)port, v);
+    s_parts.Write((unsigned)port, v, s_ram);
 }
 
 /* The ADPCM end flags (port 2 reads status 1). */
@@ -84,6 +96,7 @@ uint8_t ym2610_read(int port) {
 /* `n` stereo samples at the chip's rate (8 MHz / 144). */
 void ym2610_generate(int16_t *out, size_t n) {
     ymfm::ym2610::output_data o;
+    if (s_chip) s_chip->chip.set_levels(s_parts.Levels());
     for (size_t i = 0; i < n; i++) {
         int32_t l = 0, r = 0;
         if (s_chip) {
@@ -106,6 +119,7 @@ extern "C" int slug_sound_state(uint8_t *to, const uint8_t *from, unsigned size)
         data.assign(from, from + size);
         ymfm::ymfm_saved_state put(data, false);
         s_chip->chip.save_restore(put);
+        s_parts.Loaded(s_ram);
         return static_cast<int>(size);
     }
     data.clear();

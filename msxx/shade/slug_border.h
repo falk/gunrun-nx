@@ -105,6 +105,10 @@ public:
             say = "What is shown beside the 4:3 picture. The game's own is the border it was made with, and Off is black. Put your own in " +
                   recomp::shaders::Utf8(std::filesystem::path(folder_).make_preferred()) + " (png or jpg). RetroArch's bezel overlays work too.";
         }
+        if (std::getenv("SLUG_PHONE")) { // (its folder is the app's own)
+            const size_t from = say.find(" Put your own in "), to = say.find(" RetroArch's bezel");
+            if (from != say.npos && to != say.npos) say.erase(from, to - from);
+        }
         if (!name_.empty() && !Load()) {
             say = recomp::shaders::Utf8(recomp::shaders::PathOf(name_).filename()) + (files_.count(name_) ? " couldn't be read, so it's left black. " : " wasn't found, so it's left black. ") + say;
         } else if (off) {

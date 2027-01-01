@@ -1,6 +1,7 @@
-"""Builds the launcher (GunRun) and the program that starts each game for it (slug-go).
+"""Builds the launcher (GunRun), the program that starts each game for it (slug-go) and the one that switches a CRT's
+mode (slug-crt; not for the Mac).
 
-    launcher/build.py [launcher] [slug-go]      (both, if none is named)
+    launcher/build.py [launcher] [slug-go] [slug-crt]      (all, if none is named)
 
 The programs go into ../../slug-private/out. How a file is compiled and linked is in tools/slugbuild.py.
 The order of the flags and of the things to link matters: the finished programs are compared with
@@ -199,13 +200,37 @@ def build_starter():
     ], EXPECTED)
 
 
+def build_crt():
+    """The only program with Switchres in it (crt/crt.cpp). It lies in engine/, beside the games."""
+    build = slugbuild.Build('slug-crt', slugbuild.OUT)
+    flags = [f'-I{LIB / "switchres"}', *OPTIMIZE, '-std=gnu++20', '-w']
+    names = ['monitor', 'modeline', 'switchres', 'display', 'custom_video', 'log', 'edid']
+    if LINUX:
+        # X11's own libraries are opened when it runs, so it starts without them as well.
+        flags.append('-DSR_WITH_XRANDR')
+        names += ['display_linux', 'custom_video_xrandr']
+    else:
+        names += [
+            'display_windows', 'custom_video_ati_family', 'custom_video_ati', 'custom_video_adl',
+            'custom_video_pstrip', 'resync_windows',
+        ]
+    own = [build.cc(f'launcher/crt/{name}.cpp', flags) for name in ('crt', 'crt_switchres')]
+    own += [build.cc(f'lib/switchres/{name}.cpp', flags) for name in names]
+    if LINUX:
+        return build.link([*OPTIMIZE, *own, '-lpthread', '-ldl'])
+    return build.link([*OPTIMIZE, '-static', '-mwindows', *own, build.utf8(), *IMAGE_VERSION, *WINDOWS_LIBRARIES],
+                      EXPECTED)
+
+
 def main():
-    wanted = sys.argv[1:] or ['launcher', 'slug-go']
+    wanted = sys.argv[1:] or ['launcher', 'slug-go', *([] if MAC else ['slug-crt'])]
     good = True
     if 'launcher' in wanted:
         good &= build_launcher()
     if 'slug-go' in wanted:
         good &= build_starter()
+    if 'slug-crt' in wanted:
+        good &= build_crt()
     sys.exit(not good)
 
 

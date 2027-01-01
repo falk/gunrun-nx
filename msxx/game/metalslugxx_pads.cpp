@@ -2,7 +2,11 @@
 
 #include <array>
 #include <chrono>
+#include <cctype>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <mutex>
 #include <utility>
@@ -37,6 +41,8 @@ const char* KeyName(SDL_Scancode key);
 #define SDL_GetScancodeName pads_sdl::KeyName
 #define SDL_GetWindowPixelDensity(w) 1.0f
 #include "../menu/button_panel.h"
+
+const char* msxx_makers_open();  // metalslugxx_own.cpp
 
 namespace metalslugxx {
 namespace {
@@ -158,17 +164,24 @@ uint16_t StartBack(uint32_t user, uint16_t bits) {  // g_lock is held
   for (int i = 0; i < 2; ++i) {
     const uint16_t bit = i ? kBack : kStart;
     if ((a.held & bit) && !(two & bit) && !a.spent) a.until[i] = now + std::chrono::milliseconds(100);
-    if (now < a.until[i]) give |= bit;
+    if (!i && now < a.until[i]) give |= bit;  // (Back would be the keyboard's Call the Slug)
   }
   a.held = bits & (kTwo | kGuide);
   if (!two) a.spent = false;
   return uint16_t((bits & ~(kTwo | kGuide)) | give);
 }
+// Select alone: while it is nothing the player gave it to but Back, which this game never asks for
+bool SelectOpens() {
+  static const bool chosen = recomp::MenuButtonsFromEnvironment() != recomp::MenuButtons::Chord;
+  for (int p = 0; chosen && p < 2; ++p)
+    for (int a = 0; a + 1 < kActions; ++a) if (const Input* i = g_map[p][size_t(a)]; i && i->button == SDL_GAMEPAD_BUTTON_BACK) return false;
+  return chosen;
+}
 bool HeldNow(bool chord) {
   std::lock_guard lock(g_lock);
   const auto now = std::chrono::steady_clock::now();
   for (const Alone& a : g_alone)  // (a pad that was pulled out says nothing any more)
-    if (now - a.seen < std::chrono::milliseconds(250) && (chord ? (a.held & kGuide) || (a.held & kTwo) == kTwo : a.held != 0)) return true;
+    if (now - a.seen < std::chrono::milliseconds(250) && (chord ? (a.held & kGuide) || (a.held & kTwo) == kTwo || ((a.held & kTwo) == 0x20 && SelectOpens()) : a.held != 0)) return true;
   return false;
 }
 uint16_t OnKeys(uint32_t user, uint16_t buttons) {
@@ -249,17 +262,25 @@ void ReadPads(const std::map<std::string, std::string>& options) {
     REXLOG_INFO("pads: player {}: {}", p + 1, PadLine(g_map[p]));
   }
 }
+using Lines = std::array<std::array<std::string, kActions>, 4>;
+static Lines FileButtons();
+static Lines g_file;  // the settings file's buttons when they were last read
 void StartPads() {
+  g_file = FileButtons();
   rex::options::on_pad = &OnPad;
   rex::options::on_keys = &OnKeys;
   rex::cvar::SetFlagByName("guide_button", "true");
 }
 bool PadsChord() { return HeldNow(true); }
+bool PadsSelect() { std::lock_guard lock(g_lock); return SelectOpens(); }
 bool PadsStartOrBack() { return HeldNow(false); }
 void PadsRaw(bool raw) {
   std::lock_guard lock(g_lock);
   g_raw = raw;
 }
+
+static bool g_changed = false;
+bool SetupChanged() { return g_changed; }
 
 void SetupButtons() {
   const int ways[4] = {0, 1, 2, 3};
@@ -277,6 +298,7 @@ void SetupButtons() {
   auto steps = recomp::sdl::SixButtonSteps({}, {}, ways, {}, 12, 13);
   steps.back().title = "Back", steps.back().label = "BACK";
   for (int i = 0; i < 8; ++i) steps.insert(steps.begin() + 4 + i, {moves[i].action, moves[i].title, moves[i].label, recomp::sdl::PanelPlace::Button, i});
+  g_changed = false;
   g_setup.Start(std::move(steps), 2, [](SDL_JoystickID id) { return int(id) - 1; }, Current, recomp::sdl::PanelLayout{4, 2, 1, "Only in Metal Slug XX"});
 }
 bool SetupOpen() { return g_setup.IsOpen(); }
@@ -304,6 +326,65 @@ static void Keep(std::map<std::string, std::string>& options, int player, bool g
   }
   options[kPadLines[2 + player]] = line;
   REXLOG_INFO("keys: player {}: {}", player + 1, line);
+}
+
+// The launcher's settings.ini: [gamepad1], [gamepad2], [keyboard1], [keyboard2], where it says something
+static Lines FileButtons() {
+  Lines lines;
+  const char* given = std::getenv("MSXX_SETTINGS");
+  if (!given || !*given) return lines;
+#ifdef _WIN32
+  const wchar_t* wide = _wgetenv(L"MSXX_SETTINGS");
+  std::ifstream file(std::filesystem::path(wide ? wide : L""));
+#else
+  std::ifstream file(given);
+#endif
+  std::string line;
+  int part = -1;
+  const auto bare = [](std::string s) {
+    while (!s.empty() && std::isspace(uint8_t(s.back()))) s.pop_back();
+    while (!s.empty() && std::isspace(uint8_t(s.front()))) s.erase(0, 1);
+    return s;
+  };
+  while (std::getline(file, line)) {
+    line = bare(line);
+    if (!line.empty() && line[0] == '[') {
+      part = line == "[gamepad1]" ? 0 : line == "[gamepad2]" ? 1 : line == "[keyboard1]" ? 2 : line == "[keyboard2]" ? 3 : -1;
+      continue;
+    }
+    const size_t at = line.find('=');
+    if (part < 0 || at == std::string::npos) continue;
+    for (int a = 0; a < kActions; ++a) if (bare(line.substr(0, at)) == kNames[a]) lines[size_t(part)][size_t(a)] = bare(line.substr(at + 1));
+  }
+  return lines;
+}
+// Only what is another there than last time: what was set in the game meanwhile gets there when the game ends
+bool ButtonsAgain(std::map<std::string, std::string>& options) {
+  const Lines now = FileButtons(), was = std::exchange(g_file, now);
+  bool any = false;
+  for (int part = 0; part < 4; ++part) {
+    const int player = part & 1;
+    const bool pad = part < 2;
+    if (now[size_t(part)] == was[size_t(part)]) continue;
+    for (int a = 0; a < kActions; ++a) {
+      std::string name = now[size_t(part)][size_t(a)];
+      if (name == was[size_t(part)][size_t(a)]) continue;
+      if (pad) {
+        std::lock_guard lock(g_lock);
+        g_map[player][size_t(a)] = InputNamed(name.empty() ? kUsualPad[a] : name);
+        continue;
+      }
+      if (name == ",") name = "Comma";
+      if (name.rfind("Right ", 0) == 0) name = "Left " + name.substr(6);  // (the game knows no sides)
+      std::string ours = name.empty() && !player ? kUsualKey[0][a] : "";
+      if (name == "Keypad Enter") ours = "NumpadEnter";
+      for (const Key& k : Keys()) if (k.sdl == name) ours = k.ours;
+      SetKey(player, a, ours);
+    }
+    Keep(options, player, pad);
+    any = true;
+  }
+  return any;
 }
 
 bool SetupStep(std::map<std::string, std::string>& options) {
@@ -363,6 +444,7 @@ bool SetupStep(std::map<std::string, std::string>& options) {
     const bool gamepad = g_setup.Gamepad();
     const auto given = g_setup.Changed();
     if (given.empty()) break;
+    g_changed = true;
     bool other = false;
     for (const auto& one : given) {
       if (gamepad) {

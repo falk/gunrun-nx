@@ -173,7 +173,7 @@ void sized(const uint32_t *in, std::vector<uint32_t> &out, int w) {
     }
     // Where a map is known for the sprites of stream ring 2, that map alone says what is there, empty cells included:
     // the ring's own guess (the picture repeated) would show through them. Not past a wall that stops dead (l.cut).
-    auto mapped = [&](int x) {
+    auto asked = [&](int x) {
         if (ms3rom::fill.title || !ms3rom::fill.active || streams.extra < 0) return false;
         for (int i = 0; i < ms3rom::fill.n; i++) {
             const auto &l = ms3rom::fill.L[i];
@@ -183,6 +183,16 @@ void sized(const uint32_t *in, std::vector<uint32_t> &out, int w) {
         }
         return false;
     };
+    const auto bare = ms3rom::bare();
+    bool map[W] = {}, cover[ms3rom::kL] = {}, covers = false; // The same on every line
+    for (int x = -pad; x < 320 + pad; x++)
+        if (ext_margin(view, x + pad)) map[B + x] = asked(x);
+    for (int i = 0; i < ms3rom::fill.n; i++)
+        if (ms3rom::fill.L[i].ok)
+            for (const auto &e : ms3rom::ends)
+                if (e.on && e.cover && e.base == ms3rom::fill.L[i].base) cover[i] = covers = true;
+    const auto mapped = [&](int x) { return map[B + x]; };
+    const bool plain = !(extended() && howto::on);
     for(int y=0;y<H;y++){
         auto *row=out.data()+w*y;
         for(int x=-pad;x<320+pad;x++){
@@ -204,7 +214,13 @@ void sized(const uint32_t *in, std::vector<uint32_t> &out, int w) {
                 continue;
             }
             if (!ext_margin(view, x + pad)) {
-                row[x + pad] = in[320 * y + x];
+                if (!plain) {
+                    row[x + pad] = in[320 * y + x];
+                    continue;
+                }
+                const int n = view.right - pad - x;
+                std::copy_n(in + 320 * y + x, n, row + x + pad);
+                x += n - 1;
                 continue;
             }
             const auto live = edge.rgb[y][x & 511];
@@ -246,7 +262,8 @@ void sized(const uint32_t *in, std::vector<uint32_t> &out, int w) {
             }
             if(fill&&!streams.overlay[y][B+x]){
                 auto q = streams.ring[2].live && !mapped(x) ? streams.ring[2].index[y][B + x] : 0u;
-                if (!q) q = streams.ring[1].live ? streams.ring[1].index[y][B + x] : 0u;
+                if (!q && (x < bare.first || x >= bare.second))
+                    q = streams.ring[1].live ? streams.ring[1].index[y][B + x] : 0u;
                 if (!q && streams.ring[0].live) q = streams.ring[0].index[y][B + x];
                 if (q) p = streams.shade(y, q);
                 if (x + pad >= view.right && x < 360) {
@@ -263,8 +280,9 @@ void sized(const uint32_t *in, std::vector<uint32_t> &out, int w) {
                     const auto &F = ms3rom::fill;
                     uint32_t q = 0;
                     // Past a place the picture fades away from (ends.inc) the scenery is in front of everybody
-                    for (int i = F.n - 1; i >= 0 && !q; i--)
-                        if (F.L[i].ok && ms3rom::endat(F.L[i], x, y + 16, true)) q = F.rgb[i][y][j];
+                    if (covers)
+                        for (int i = F.n - 1; i >= 0 && !q; i--)
+                            if (cover[i] && ms3rom::endat(F.L[i], x, y + 16, true)) q = F.rgb[i][y][j];
                     // On the desert route the ridge and actors are in front of
                     // the sand map, and the extra stream is the sand itself.
                     if (F.dunes) {

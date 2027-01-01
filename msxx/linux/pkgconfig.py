@@ -2,7 +2,7 @@
 import os, re, sys
 
 SDK = os.environ['XX_SDK'].replace('\\', '/')
-FOLDERS = [SDK + '/usr/lib/x86_64-linux-gnu/pkgconfig', SDK + '/usr/share/pkgconfig', SDK + '/usr/lib/pkgconfig']
+FOLDERS = [SDK + '/usr/lib/' + os.environ.get('XX_CPU', 'x86_64') + '-linux-gnu/pkgconfig', SDK + '/usr/share/pkgconfig', SDK + '/usr/lib/pkgconfig']
 
 
 def load(name, seen={}):

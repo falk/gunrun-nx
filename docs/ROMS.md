@@ -162,3 +162,14 @@ With any other build, the launcher tells you that it's a different one. Any of t
 - the folder with the unpacked files: `default.xex` and a `media` folder next to it, also as a zip
 
 The versions for other systems, like PSP and Steam, don't work. GunRun can't open rar files, so unpack those first.
+
+## If your games are .neo files
+
+A `.neo` file holds a whole cartridge in one file. GunRun doesn't read it, but `tools/neo.py` in the source code makes
+the zips from your files, for 1 to 4 and X, not for 5:
+
+    python tools/neo.py FOLDER-WITH-NEO-FILES ROMS-FOLDER
+
+You need Python 3.12 or newer and a C++ compiler (`clang++` or `g++`). Every chip is compared with the lists above. If
+one differs, it is another version of the game, and no zip is written. `neogeo.zip` and 2 Turbo's program aren't in
+these files, so you need them as well.

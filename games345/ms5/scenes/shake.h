@@ -13,7 +13,8 @@ inline void show(const margin::Screen &screen) {
         const int x = v[0x8400 + n] >> 7;
         if ((v[0x8200 + n] & 127) != 14 || (v[0x8200 + n] >> 7) != 496 || (x & 15) || (x > 32 && x < 272) || x > 304)
             continue;
-        if ((v[64 * n + 1] >> 8) != 0xab || v[64 * n] < 0xe000 || fxedge::count >= 96) continue;
+        // Its palette is whichever the game has free (0xab, 0xd7): known by its tiles, 1e000 and up
+        if ((v[64 * n + 1] & 0xf0) != 0x10 || v[64 * n] < 0xe000 || fxedge::count >= 96) continue;
         auto &e = fxedge::extra[fxedge::count++];
         e = {x <= 32 ? -16 - x : 624 - x, 16, 14, n, {}};
         for (int r = 0; r < 14; r++) e.words[2 * r] = v[64 * n + 2 * r], e.words[2 * r + 1] = v[64 * n + 2 * r + 1] ^ 1;

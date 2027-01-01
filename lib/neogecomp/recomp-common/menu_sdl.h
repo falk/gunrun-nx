@@ -68,10 +68,11 @@ inline bool MenuButton(SDL_GamepadButton button) {
 // to be held together (once, until one is let go)
 struct MenuChord {
     bool held = false;
-    bool Step(SDL_Gamepad *const *pads, int count) {
+    // `select`: Select alone does it too
+    bool Step(SDL_Gamepad *const *pads, int count, bool select = false) {
         bool both = false;
         for (int i = 0; i < count; i++) {
-            both = both || (pads[i] && SDL_GetGamepadButton(pads[i], SDL_GAMEPAD_BUTTON_START) &&
+            both = both || (pads[i] && (select || SDL_GetGamepadButton(pads[i], SDL_GAMEPAD_BUTTON_START)) &&
                             SDL_GetGamepadButton(pads[i], SDL_GAMEPAD_BUTTON_BACK));
         }
         const bool now = both && !held;

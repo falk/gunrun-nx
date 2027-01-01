@@ -42,11 +42,19 @@ static int s_in_musashi;
 void leave_exec(unsigned pc, unsigned a0, unsigned a6);
 #define LEAVE_AT(pc) ((pc) == 0x5dd56 || (pc) == 0x5dd5c || (pc) == 0x4fa70 || (pc) == 0x546 || (pc) == 0x283d8)
 
+int ms1_shell(uint32_t obj); // See ms1game.c
+#define SHELL_TEST 0x76f1a
+#define SHELL_PAST 0x76f2a
+
 unsigned leave_a6(void) { return s_in_musashi ? m68k_get_reg(NULL, M68K_REG_A6) : CPU.a[6]; }
+
+static int s_replay;
 
 // One instruction, interpreted.
 static int leave_one(void) {
     unsigned pc = m68k_get_reg(NULL, M68K_REG_PC);
+    if (pc == SHELL_TEST && !s_replay && ms1_shell(m68k_get_reg(NULL, M68K_REG_A6)))
+        m68k_set_reg(M68K_REG_PC, pc = SHELL_PAST);
     if (LEAVE_AT(pc)) leave_exec(pc, m68k_get_reg(NULL, M68K_REG_A0), m68k_get_reg(NULL, M68K_REG_A6));
     return m68k_execute(1);
 }
@@ -54,7 +62,7 @@ static int leave_one(void) {
 /* --verify: see run_verified(). */
 static int s_verify;
 static uint64_t s_verify_blocks, s_verify_fails;
-static int s_replay, s_rp_bad;
+static int s_rp_bad;
 static const ng_bus_event_t *s_rp;
 static size_t s_rp_n, s_rp_i;
 static char s_rp_msg[256];
@@ -233,12 +241,12 @@ static void submit_native(void) {
         video_submit((int)(CPU.pc - 0x5AA96) / 4, (int)(CPU.d[0] >> 16), (int)CPU.d[4], CPU.a[0], CPU.a[3]);
 }
 
-void ms1_window(uint32_t obj);
+void ms1_window(uint32_t obj, uint32_t pc, uint32_t stack);
 void ms1_ground(uint32_t obj, uint32_t list);
 
 static inline void submit_musashi(void) {
     uint32_t pc = m68k_get_reg(NULL, M68K_REG_PC);
-    ms1_window(m68k_get_reg(NULL, M68K_REG_A6));
+    ms1_window(m68k_get_reg(NULL, M68K_REG_A6), pc, m68k_get_reg(NULL, M68K_REG_A7));
     if (pc == 0x43fac) ms1_ground(m68k_get_reg(NULL, M68K_REG_A6), m68k_get_reg(NULL, M68K_REG_A1));
     if (!submit_pc(pc)) return;
     uint32_t table = m68k_get_reg(NULL, M68K_REG_A3);
@@ -599,9 +607,10 @@ void exec_run(int64_t until) {
             from_musashi();
             continue;
         }
+        if (!s_interp_only && CPU.pc == SHELL_TEST && ms1_shell(CPU.a[6])) CPU.pc = SHELL_PAST;
         ng_func_t fn = s_interp_only ? NULL : lookup(CPU.pc);
         if (fn && LEAVE_AT(CPU.pc)) leave_exec(CPU.pc, CPU.a[0], CPU.a[6]);
-        if (fn) ms1_window(CPU.a[6]);
+        if (fn) ms1_window(CPU.a[6], CPU.pc, CPU.a[7]);
         if (fn && CPU.pc == 0x43fac) ms1_ground(CPU.a[6], CPU.a[1]);
         if (fn && submit_pc(CPU.pc)) submit_native();
         if (fn) { if (s_verify) run_verified(fn); else fn(); exec_native_blocks++; }

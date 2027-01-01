@@ -19,6 +19,7 @@
  * Z80's clock before every register write, so each write lands on the
  * right sample, and the frame loop takes them at the end of each frame.
  */
+#include "../../shared/slug_music12.h"
 #include "ng_internal.h"
 #include <neogeorecomp/cpu.h>
 #include "z80.h"  /* Legacy save layout only. */
@@ -39,11 +40,13 @@ static int s_use_bios_rom;
 static uint8_t s_ram[0x800];
 static uint32_t s_bank[4];          /* byte offsets for $F000, $E000, $C000, $8000 */
 static uint8_t s_cmd, s_reply;
+slug_music_t slug_music;
 static int s_nmi_enabled, s_nmi_pending, s_nmi_line;
 static int64_t s_z80_clock;         /* Z80 clocks executed, tracks ng_cycles / (3 * ng_cpu_factor) */
 
 /* Synthesis (ym2610.cpp): one stereo sample per 72 Z80 clocks (8 MHz / 144). */
 void    ym2610_init(const uint8_t *const *vroms, const size_t *sizes, int n);
+void    ym2610_program(const uint8_t *m1, size_t size, const uint8_t *ram);
 void    ym2610_reset(void);
 void    ym2610_write(int port, uint8_t v);
 uint8_t ym2610_read(int port);
@@ -203,6 +206,7 @@ void audio_reset(void) {
 
 void audio_warm_reset(void) {
     s_cmd = s_reply = 0;
+    slug_music_reset();
     s_pins = ng_z80_init(&s_z);
     s_bank[0] = 0x1E * 0x800; s_bank[1] = 0x0E * 0x1000;
     s_bank[2] = 0x06 * 0x2000; s_bank[3] = 0x02 * 0x4000;
@@ -218,8 +222,10 @@ void audio_warm_reset(void) {
 int audio_init(const uint8_t *m1, size_t m1_size, const uint8_t *sm1,
                const uint8_t *const *vroms, const size_t *vrom_sizes, int nvrom) {
     ym2610_init(vroms, vrom_sizes, nvrom);
+    ym2610_program(m1, m1_size, s_ram);
     s_m1 = m1; s_m1_size = m1_size; s_sm1 = sm1;
     s_cmd = 0; s_reply = 0;
+    slug_music_board(m1, m1_size);
     audio_reset();
     return 0;
 }
@@ -262,18 +268,19 @@ void audio_sync(void) {
  * 68000 instruction ran a few clocks long. */
 void audio_frame_end(void) {
     audio_run_to(ng_frame_start / (3 * ng_cpu_factor));
+    slug_music_frame();
 }
 
 void audio_command(uint8_t cmd) {
     audio_run_to(exec_sound_clock() / (3 * ng_cpu_factor));
-    s_cmd = cmd;
+    s_cmd = slug_music_command(cmd);
     s_nmi_pending = s_nmi_enabled;
     update_nmi();
 }
 
 uint8_t audio_reply(void) {
     audio_run_to(exec_reply_clock() / (3 * ng_cpu_factor));
-    return s_reply;
+    return slug_music_reply(s_reply);
 }
 
 /* Cartridge configuration of NeoGeo_MiSTer: BRDFIX selects only
@@ -313,6 +320,7 @@ int audio_state_save(FILE *f) {
     uint8_t cr[2];
     flags[0] = s_use_bios_rom; flags[1] = s_nmi_enabled; flags[2] = s_nmi_pending; flags[3] = s_nmi_line;
     cr[0] = s_cmd; cr[1] = s_reply;
+    if (slug_music_save(f)) return -1;
     if (fwrite("Z80TICK3", 8, 1, f) != 1 ||
         fwrite(&s_z, sizeof(s_z), 1, f) != 1 ||
         fwrite(&s_pins, sizeof(s_pins), 1, f) != 1) return -1;
@@ -348,8 +356,9 @@ static void migrate_z80(const z80 *old) {
 
 int audio_state_load(FILE *f) {
     int32_t flags[4];
-    uint8_t cr[2], marker[8];
-    if (fread(marker, 8, 1, f) != 1) return -1;
+    uint8_t cr[2];
+    char marker[8];
+    if (fread(marker, 8, 1, f) != 1 || slug_music_load(f, marker)) return -1;
     int chip = !memcmp(marker, "Z80TICK3", 8);
     int timed = chip || !memcmp(marker, "Z80TICK2", 8);
     if (timed || !memcmp(marker, "Z80TICK1", 8)) {

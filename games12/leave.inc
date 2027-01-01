@@ -291,6 +291,13 @@ static int leave_drawn(int b, unsigned at) {
     return i;
 }
 
+// Scenery of X that waits until the camera has reached the place in its word 6e. That is a test at the left too, but up
+// to 16 of its pixels are still in the picture then.
+#ifdef LEAVE_X
+#define LEAVE_WAITS(start) ((start) == 0xbd50e || (start) == 0xbd95e)
+#else
+#define LEAVE_WAITS(start) 0
+#endif
 // One of its columns. x = -8 is the 4:3 picture's first.
 static LeaveTaken *leave_take(int b, int i, uint32_t life, int x, int y, int rows, int h) {
     LeaveList *l = lv.l + b;
@@ -300,18 +307,20 @@ static LeaveTaken *leave_take(int b, int i, uint32_t life, int x, int y, int row
     uint32_t *wide = lv.o[i].wide;
     // The first reaches in from the left, the second from the right.
     uint8_t *been = &lv.o[i].been;
+    uint32_t start = lv.o[i].start;
     if (lv.o[i].life != life) {
         int k = 0;
         while (k < lv.gone && (lv.g[k].obj != i || lv.g[k].life != life)) k++;
         if (k == lv.gone) return NULL;
         wide = lv.g[k].wide;
         been = &lv.g[k].been;
+        start = lv.g[k].start;
     }
     if (x > -8) wide[0] = l->seq;
     if (x < 312) wide[1] = l->seq;
     if (x > -8 && x < 312) {
         *been = 1;
-        return NULL;
+        if (x > 8 || !LEAVE_WAITS(start)) return NULL;
     }
     if (l->taken == LEAVE_TAKEN) return NULL;
     LeaveTaken *t = l->t + l->taken++;
@@ -422,6 +431,9 @@ void leave_exec(unsigned pc, unsigned a0, unsigned a6) {
         g->wide[1] = o->wide[1];
         g->been = o->been;
         g->side = own ? o->side : with ? lv.o[up].side : 0; // 0: scenery that goes by a test of its own
+        if (!g->side && LEAVE_WAITS(o->start) &&
+            bus_peek16(0x10e99e) >= bus_peek16(0x100000 | ((a6 + 0x6e) & 0xffff)))
+            g->side = -1;
         g->layer = o->layer;
         g->start = o->start;
         g->stays = stays;

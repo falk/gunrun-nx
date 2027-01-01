@@ -1,0 +1,126 @@
+diff -ru a/core/hw/sh4/aot/aot_dll_shim.cpp b/core/hw/sh4/aot/aot_dll_shim.cpp
+--- a/core/hw/sh4/aot/aot_dll_shim.cpp	2026-12-31 00:47:51.488520585 +0000
++++ b/core/hw/sh4/aot/aot_dll_shim.cpp	2026-12-31 00:47:51.490221685 +0000
+@@ -1,5 +1,6 @@
+ // Compiled only into the game module (dblue_game.dll). Provides the engine symbols the generated
+ // blocks refer to, forwarding them to the host engine through AotHostApi.
++extern __attribute__((visibility("default"))) bool aot_verify_replay;
+ #include "aot_dll_api.h"
+ #include "hw/mem/addrspace.h"
+ #include "hw/sh4/sh4_core.h"
+@@ -14,7 +15,7 @@
+ 
+ u8 *aot_ram;
+ u32 aot_ram_mask;
+-bool aot_verify_replay;	// lockstep verification is not available with the game module
++__attribute__((visibility("default"))) bool aot_verify_replay;	// the host sets it while it checks a block (aot_module_verify)
+ bool aot_bios_read_watch;
+ OpCallFP *OpPtr[0x10000];
+ f32_x2 sin_table[0x10000];
+diff -ru a/core/hw/sh4/aot/aot_executor.cpp b/core/hw/sh4/aot/aot_executor.cpp
+--- a/core/hw/sh4/aot/aot_executor.cpp	2026-12-31 00:47:51.488529908 +0000
++++ b/core/hw/sh4/aot/aot_executor.cpp	2026-12-31 00:47:51.490232702 +0000
+@@ -859,9 +859,14 @@
+ 		journalPos = 0;
+ 		replayError = false;
+ 		intcPending = false;
++		extern bool *aot_module_verify;
+ 		aot_verify_replay = true;
++		if (aot_module_verify != nullptr)
++			*aot_module_verify = true;
+ 		e.fn(ctx);
+ 		aot_verify_replay = false;
++		if (aot_module_verify != nullptr)
++			*aot_module_verify = false;
+ 		setMemHandlers(0);
+ 		ctx->doSqWrite = realSqWrite;
+ 		while (journalPos < journal.size() && journal[journalPos].optional)
+diff -ru a/core/hw/sh4/aot/aot_module.cpp b/core/hw/sh4/aot/aot_module.cpp
+--- a/core/hw/sh4/aot/aot_module.cpp	2026-12-31 00:47:51.488551915 +0000
++++ b/core/hw/sh4/aot/aot_module.cpp	2026-12-31 00:47:51.490251342 +0000
+@@ -58,6 +58,7 @@
+ static bool updateSRHost() { return UpdateSR(); }
+ static void doExceptionHost(u32 epc, Sh4ExceptionCode code) { Do_Exception(epc, code); }
+ 
++bool *aot_module_verify;	// the module's own flag
+ static void fillApi(AotHostApi& api)
+ {
+ 	api.version = VNBA_GAME_API_VERSION;
+@@ -115,6 +116,7 @@
+ 		return;
+ 	}
+ 	moduleInit = (VnbaGameInitFn)dlsym(h, VNBA_GAME_INIT_SYMBOL);
++	aot_module_verify = (bool *)dlsym(h, "aot_verify_replay");
+ #endif
+ 	if (moduleInit == nullptr)
+ 	{
+diff -ru a/core/hw/sh4/aot/aot_static.cpp b/core/hw/sh4/aot/aot_static.cpp
+--- a/core/hw/sh4/aot/aot_static.cpp	2026-12-31 00:47:51.488580623 +0000
++++ b/core/hw/sh4/aot/aot_static.cpp	2026-12-31 00:47:51.490280772 +0000
+@@ -31,38 +31,13 @@
+ inline u32 codeAddr(u32 a) { return (a >> 29) == 0 ? ((a & 0x1FFFFFFF) | GAME_CODE_SEGMENT) : a; }
+ }
+ 
+-// Trial-decode everything reachable from a pointer target; accept it only if no block contains
+-// an undefined opcode (data decoded as code almost always does).
+-static bool plausibleCode(u32 start, std::set<u32>& known)
++// GunRun: one block with nothing undefined in it. A block that is not code does no harm: the executor checks every block
++// against the memory before it runs it, so only the blocks themselves are left out and not what leads to them
++static bool definedBlock(const RuntimeBlockInfo& rbi)
+ {
+-	fpscr_t cfg;
+-	cfg.full = GAME_FPSCR_DEFAULT;
+-	std::deque<u32> work{ start };
+-	std::set<u32> local{ start };
+-	int budget = 400;
+-	while (!work.empty())
+-	{
+-		u32 pc = work.front();
+-		work.pop_front();
+-		if (known.count(pc) != 0)
+-			continue;	// joins already accepted code
+-		if (--budget < 0)
+-			return true;	// large valid-looking region
+-		RuntimeBlockInfo rbi;
+-		try {
+-			if (!rbi.Setup(pc, cfg) || rbi.sh4_code_size == 0)
+-				return false;
+-		} catch (...) {
++	for (u32 a = rbi.vaddr; a < rbi.vaddr + rbi.sh4_code_size; a += 2)
++		if (strcmp(OpDesc[IReadMem16(a)]->diss, "missing") == 0)
+ 			return false;
+-		}
+-		for (u32 a = pc; a < pc + rbi.sh4_code_size; a += 2)
+-			if (strcmp(OpDesc[IReadMem16(a)]->diss, "missing") == 0)
+-				return false;
+-		for (u32 n : { rbi.BranchBlock, rbi.NextBlock,
+-				(rbi.BlockType == BET_StaticCall || rbi.BlockType == BET_DynamicCall) ? rbi.vaddr + rbi.sh4_code_size : 0xFFFFFFFFu })
+-			if (inProgram(n) && local.insert(codeAddr(n)).second)
+-				work.push_back(codeAddr(n));
+-	}
+ 	return true;
+ }
+ 
+@@ -115,7 +90,7 @@
+ 				} catch (...) {
+ 					ok = false;
+ 				}
+-				if (!ok || rbi.sh4_code_size == 0)
++				if (!ok || rbi.sh4_code_size == 0 || !definedBlock(rbi))
+ 				{
+ 					failed++;
+ 					break;
+@@ -139,11 +114,12 @@
+ 		}
+ 	};
+ 	drain();
++	const u32 codeEnd = getenv("MS6_CODE_END") ? (u32)strtoul(getenv("MS6_CODE_END"), nullptr, 16) : 0xFFFFFFFF;
+ 	if (getenv("VNBA_AOT_STATIC_PTR") != nullptr)
+ 		for (u32 a = PROG_START; a < PROG_END; a += 4)
+ 		{
+ 			u32 v = ReadMem32_nommu(a);
+-			if (inProgram(v) && seen.count(codeAddr(v)) == 0 && plausibleCode(codeAddr(v), seen))
++			if (inProgram(v) && v < codeEnd && (v >> 28) == 8 && seen.count(codeAddr(v)) == 0)
+ 			{
+ 				size_t before = seen.size();
+ 				push(v);

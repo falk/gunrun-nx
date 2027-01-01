@@ -22,10 +22,16 @@
 
 #include "metalslugxx_attack.h"
 #include "metalslugxx_menu.h"
+#include "../attack/slug_timer.h"
 
 REXCVAR_DEFINE_INT32(fps_counter, 0, "Options", "FPS counter: 1 on, 2 with the game's speed");
 REXCVAR_DEFINE_BOOL(input_lag, false, "Options", "Input lag readout");
 REXCVAR_DEFINE_BOOL(input_display, false, "Options", "Input display");
+REXCVAR_DEFINE_BOOL(boss_health, false, "Options", "Boss health bar");
+REXCVAR_DECLARE(bool, speedrun);
+REXCVAR_DECLARE(bool, boss_rush);
+REXCVAR_DECLARE(int32_t, pause_key);
+REXCVAR_DECLARE(int32_t, step_key);
 REXCVAR_DEFINE_INT32(overlay_opacity, 0, "Options", "0 soft, 1 faint, 2 high contrast");
 REXCVAR_DEFINE_BOOL(fast_forward, false, "Options", "Fast forward: hold Tab or the right stick's click");
 REXCVAR_DEFINE_BOOL(cheat_armor, false, "Options", "Infinite vehicle armor");
@@ -68,11 +74,11 @@ class Overlay : public rex::ui::ImGuiDialog {
     const int back = opacity == 1 ? 60 : opacity == 2 ? 230 : 130, front = opacity == 1 ? 150 : 255;
     auto* list = ImGui::GetForegroundDrawList();
     const float size = std::max(16.0f, io.DisplaySize.y / 40);
-    const auto say = [&](const char* text, float right, float x, float y, float s) {
+    const auto say = [&](const char* text, float right, float x, float y, float s, ImU32 shade = 0xFFFFFF) {
       const ImVec2 w = ImGui::GetFont()->CalcTextSizeA(s, 1e9f, 0, text);
       const ImVec2 a(right ? x - w.x * right : x, y);
       list->AddRectFilled(ImVec2(a.x - 8, a.y - 4), ImVec2(a.x + w.x + 8, a.y + w.y + 4), IM_COL32(0, 0, 0, back), 4);
-      list->AddText(ImGui::GetFont(), s, a, IM_COL32(255, 255, 255, front), text);
+      list->AddText(ImGui::GetFont(), s, a, (shade & 0xFFFFFF) | ImU32(front) << 24, text);
     };
     char text[160];
     if (REXCVAR_GET(fps_counter)) {
@@ -89,6 +95,13 @@ class Overlay : public rex::ui::ImGuiDialog {
       else std::snprintf(text, sizeof text, "%.0f FPS", fps_);
       say(text, 1, io.DisplaySize.x - 16, 12, size);
     }
+    slugboss::DrawBar(metalslugxx::BossNow(), [&](float x0, float y0, float x1, float y1, uint32_t fill, uint32_t edge) {
+      const ImVec2 a(x0 * io.DisplaySize.x, y0 * io.DisplaySize.y), b(x1 * io.DisplaySize.x, y1 * io.DisplaySize.y);
+      list->AddRectFilled(a, b, fill);
+      if (edge >> 24) list->AddRect(a, b, edge);
+    }, [&](float x, float y, const char* words) { say(words, 0.5f, x * io.DisplaySize.x, y * io.DisplaySize.y, size); });
+    uint32_t colour = 0;
+    if (const std::string clock = metalslugxx::AttackClock(colour); !clock.empty()) say(clock.c_str(), 1, io.DisplaySize.x - 16, io.DisplaySize.y * slugtimer::kPlace, size, colour);
     if (REXCVAR_GET(input_lag)) {
       // (a press waits half a step on the average until the game reads the buttons; the game moves in that same step: seen in build/lag)
       std::snprintf(text, sizeof text, "INPUT LAG %.0f MS   GAME %.0f MS   PROGRAM %.0f MS", 1000.0 / 60 + g_program, 1000.0 / 60, g_program.load());
@@ -158,27 +171,27 @@ void ExtrasRead() {
 }
 bool FastForward() {
   if (!REXCVAR_GET(fast_forward) || AttackOn()) return false;
-  if (Down(VK_TAB)) return true;
   for (uint32_t user = 0; user < 2; ++user) {
     rex::input::X_INPUT_STATE s{};
     if (!rex::options::away && Pad(user, s) && (s.gamepad.buttons & 0x80)) return true;
   }
   return false;
 }
+bool Advancing() { return g_advance; }
 void StartAdvance() { g_advance = !AttackOn(); }
 bool AdvanceHolds(bool& one) {
   static bool was = false;
   if (!g_advance) return false;
-  const bool o = Down('O');
+  const bool o = Down(REXCVAR_GET(step_key));
   one = o && !was;
   was = o;
-  if (Down('P')) g_advance = false;
+  if (Down(REXCVAR_GET(pause_key))) g_advance = false;
   return g_advance;
 }
 void StartCountdown(int seconds) { g_until = Now() + int64_t(seconds) * 1000000000; }
 bool CountdownHolds() { return g_until > Now(); }
 std::unique_ptr<rex::ui::ImGuiDialog> MakeOverlay(rex::ui::ImGuiDrawer* drawer) {
-  if (!REXCVAR_GET(fps_counter) && !REXCVAR_GET(input_lag) && !REXCVAR_GET(input_display) && !CountdownHolds()) return nullptr;
+  if (!REXCVAR_GET(fps_counter) && !REXCVAR_GET(input_lag) && !REXCVAR_GET(input_display) && !REXCVAR_GET(boss_health) && !REXCVAR_GET(speedrun) && !REXCVAR_GET(boss_rush) && !CountdownHolds()) return nullptr;
   return std::make_unique<Overlay>(drawer);
 }
 }  // namespace metalslugxx
@@ -259,4 +272,17 @@ extern "C" REX_FUNC(ms_collision_resolve_hit_pair) {
     REXLOG_INFO("armor: {:08X} handler {:08X} health {} -> {}, player's vehicle {:08X} {:08X}", target, R32(base, target + 8), int16_t(before), int16_t(R16(base, target + 0x8C)),
                 R32(base, R32(base, kPlayer + 0xC0) + 0x2C), R32(base, target + 0xC0));
   }
+}
+
+// ---- Screen flashes --------------------------------------------------------------------------
+// A flash is a byte the game sets for a few steps: while it is there ms_scene_render, the only one that asks, draws nothing
+// but a white sheet. Off: it is told there is none and draws the scene as it stands. The byte itself stays, so the game plays the same.
+// A white that lasts longer is no flash and is shown.
+REXCVAR_DEFINE_BOOL(screen_flashes, true, "Options", "Screen flashes");
+extern "C" REX_FUNC(__imp__ms_scroll_get_mode);
+extern "C" REX_FUNC(ms_scroll_get_mode) {
+  __imp__ms_scroll_get_mode(ctx, base);
+  static int white = 0;  // pictures on end
+  white = ctx.r3.u8 ? white + 1 : 0;
+  if (white && white <= 24 && !REXCVAR_GET(screen_flashes)) ctx.r3.u64 = 0;
 }

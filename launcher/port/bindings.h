@@ -56,6 +56,15 @@ inline constexpr BoundAction kBoundActions[] = {
     {recomp::kStateActions[1].name, recomp::kStateActions[1].title, 0},
     {recomp::kStateActions[2].name, recomp::kStateActions[2].title, 0},
     {recomp::kStateActions[3].name, recomp::kStateActions[3].title, 0},
+    {recomp::kHotActions[0].name, recomp::kHotActions[0].title, 0},
+    {recomp::kHotActions[1].name, recomp::kHotActions[1].title, 0},
+    {recomp::kHotActions[2].name, recomp::kHotActions[2].title, 0},
+    {recomp::kHotActions[3].name, recomp::kHotActions[3].title, 0},
+    {recomp::kHotActions[4].name, recomp::kHotActions[4].title, 0},
+    {recomp::kHotActions[5].name, recomp::kHotActions[5].title, 0},
+    {recomp::kHotActions[6].name, recomp::kHotActions[6].title, 0},
+    {recomp::kHotActions[7].name, recomp::kHotActions[7].title, 0},
+    {recomp::kHotActions[8].name, recomp::kHotActions[8].title, 0},
     {recomp::kQuitAction.name, recomp::kQuitAction.title, 0},
 };
 inline constexpr int kBoundActionCount = static_cast<int>(sizeof(kBoundActions) / sizeof(kBoundActions[0]));
@@ -82,8 +91,9 @@ inline const BoundTable &MakeBoundTable(int players, const std::string &buttons)
         SDL_SCANCODE_X,  SDL_SCANCODE_C,    SDL_SCANCODE_V,    SDL_SCANCODE_1, SDL_SCANCODE_5,
         SDL_SCANCODE_R,  SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_BACKSLASH, SDL_SCANCODE_TAB, SDL_SCANCODE_RIGHTBRACKET,
         SDL_SCANCODE_F, // (S is player 2's)
-        // (the save states' keys are F5, F9, F6 and F7 whatever is chosen here: none more until the player chooses)
-        SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN,
+        SDL_SCANCODE_F5, SDL_SCANCODE_F9, SDL_SCANCODE_F6, SDL_SCANCODE_F7,
+        SDL_SCANCODE_P, SDL_SCANCODE_O, SDL_SCANCODE_MINUS, SDL_SCANCODE_EQUALS, SDL_SCANCODE_F8, SDL_SCANCODE_F12,
+        SDL_SCANCODE_F2, SDL_SCANCODE_F3,
         SDL_SCANCODE_UNKNOWN, // (Quit to launcher: no key until one is chosen)
     };
     static constexpr SDL_Scancode kKeys2[] = {SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D,
@@ -92,11 +102,12 @@ inline const BoundTable &MakeBoundTable(int players, const std::string &buttons)
         {SDL_GAMEPAD_BUTTON_DPAD_UP, -1},    {SDL_GAMEPAD_BUTTON_DPAD_DOWN, -1}, {SDL_GAMEPAD_BUTTON_DPAD_LEFT, -1},
         {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, -1}, {SDL_GAMEPAD_BUTTON_WEST, -1},      {SDL_GAMEPAD_BUTTON_SOUTH, -1},
         {SDL_GAMEPAD_BUTTON_EAST, -1},      {SDL_GAMEPAD_BUTTON_NORTH, -1},      {SDL_GAMEPAD_BUTTON_START, -1},
-        {SDL_GAMEPAD_BUTTON_BACK, -1},
+        {-1, -1}, // (Coin: Free play needs none, and Select opens the menu)
         {-1, SDL_GAMEPAD_AXIS_LEFT_TRIGGER}, {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, -1}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, -1},
         {-1, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER}, {SDL_GAMEPAD_BUTTON_RIGHT_STICK, -1},
         {-1, -1},
         {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1},
+        {}, {}, {}, {}, {}, {}, {}, {},
         {},
     };
     std::vector<std::string> names;

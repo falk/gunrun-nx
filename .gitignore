@@ -9,6 +9,7 @@
 *.dll
 *.so
 *.dylib
+*.keystore
 *.neo
 *.rom
 *.xex

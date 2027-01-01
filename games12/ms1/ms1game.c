@@ -266,7 +266,7 @@ static struct {
     int x, y, value;
 } ground_late[2048];
 
-static int ground_n;
+static int ground_n, ground_was, ground_loaded; // ground_was: the camera's place; ground_loaded: from a save
 
 void ms1_ground(uint32_t obj, uint32_t list) {
     if (!left_margin || obj < 0x100440 || obj >= 0x106e00) return;
@@ -288,11 +288,10 @@ void ms1_ground(uint32_t obj, uint32_t list) {
 }
 
 static void ground_arrives(void) {
-    static int was;
     int ox = (int16_t)bus_peek16(0x106f70) + 16 * bus_peek16(0x106f8e), n = 0;
     // Another place.
-    if (abs(ox - was) > 64) ground_n = 0;
-    was = ox;
+    if (abs(ox - ground_was) > 64) ground_n = 0;
+    ground_was = ox;
     for (int i = 0; i < ground_n; i++) {
         int x = ground_late[i].x, y = ground_late[i].y;
         if (x - ox > 392) {
@@ -304,18 +303,80 @@ static void ground_arrives(void) {
     ground_n = n;
 }
 
-// A counted enemy must not survive at a place where the original would have removed it. There it can stand unseen
-// (below the track in Mission 2) and hold a camera stop for good. So the general window 5dd56, widened for the player's
-// shots, is always the original one for counted objects. Once the camera has stood still for two seconds, so are all
-// other windows that remove objects. Drawing, the player's limits and everything not counted keep the wide ones. exec.c
-// calls this before each block with the current object (A6).
+// The ground that still waits is not in the game's memory, so a save has it at its end. Older saves have no such part.
+int ms1_save_ground(FILE *f) {
+    const int32_t head[2] = {ground_n, ground_was};
+    if (!full_margin) return 1;
+    return fwrite("MS1LATE1", 1, 8, f) == 8 && fwrite(head, sizeof head, 1, f) == 1 &&
+        fwrite(ground_late, sizeof *ground_late, ground_n, f) == (size_t)ground_n;
+}
+
+void ms1_load_ground(FILE *f) {
+    char tag[8];
+    int32_t head[2];
+    const size_t got = fread(tag, 1, 8, f);
+    if (got != 8 || memcmp(tag, "MS1LATE1", 8)) {
+        fseek(f, -(long)got, SEEK_CUR);
+        return;
+    }
+    ground_n = 0;
+    if (fread(head, sizeof head, 1, f) != 1 || head[0] < 0 || head[0] > 2048 ||
+        fread(ground_late, sizeof *ground_late, head[0], f) != (size_t)head[0] || !full_margin)
+        return;
+    ground_n = head[0];
+    ground_was = head[1];
+    ground_loaded = !left_margin; // The game starts wide with the next frame (demo_or_game)
+}
+
+// A counted enemy that has been in the 4:3 picture and leaves it is removed at the edge of the wide picture, like
+// everything else. The player can walk there and shoot it. But nothing out of reach may stand in the added strip and
+// hold a camera stop for good (Mission 2, camera 593: the electric poles in front, step 53a86, placed at y 258, under
+// the picture). So what is placed below or above the picture has two seconds in the strip, then the original windows.
+// A thing that was never in the picture has the original window 5dd56 at once, and once the camera has stood still
+// for two seconds, all other original windows that remove objects. So do the players, and the few places that ask
+// 5dd56 for something else than leaving (window_asks, their return addresses). Drawing, the player's limits and
+// everything not counted keep the wide ones. exec.c calls this before each block with the current object (A6), the
+// place in the program and the stack.
+enum { WINDOW_FIRST = 0x100580, WINDOW_SIZE = 0xa0, WINDOW_THINGS = (0x106e00 - WINDOW_FIRST) / WINDOW_SIZE };
+static const uint32_t window_asks[] = {0x5e8d2, 0x5f2ee, 0x8d468};
+static uint8_t window_strip[WINDOW_THINGS]; // 0 not in the picture yet, 1 in it, more: frames out of reach in the strip
 static int window_now;
 
-void ms1_window(uint32_t obj) {
+// Once a frame
+static void window_frame(void) {
+    for (int i = 0; i < WINDOW_THINGS; i++) {
+        const uint32_t obj = WINDOW_FIRST + (uint32_t)i * WINDOW_SIZE;
+        const int x = (int16_t)bus_peek16(obj + 0x22), y = 496 - (int16_t)bus_peek16(obj + 0x24);
+        const uint32_t step = (uint32_t)bus_peek16(obj) << 16 | bus_peek16(obj + 2);
+        // The last three: a free slot, one of the fixed ones, and a thing that is being removed
+        if (!left_margin || !step || step == 0xffffffff || step == 0x400 || step == 0x52a)
+            window_strip[i] = 0;
+        else if (x >= 0 && x <= 320)
+            window_strip[i] = 1;
+        else if (window_strip[i] && y >= 0 && y < 224)
+            window_strip[i] = 1;
+        else if (window_strip[i] && window_strip[i] < 121)
+            window_strip[i]++;
+    }
+}
+
+static int window_leaves(uint32_t obj, uint32_t pc, uint32_t stack) {
+    if (obj < WINDOW_FIRST) return 0;
+    const int n = window_strip[(obj - WINDOW_FIRST) / WINDOW_SIZE];
+    if (!n || n > 120) return 0;
+    if (pc >= 0x5dd56 && pc < 0x5ddbe) {
+        const uint32_t back = (uint32_t)bus_peek16(stack) << 16 | bus_peek16(stack + 2);
+        for (unsigned i = 0; i < sizeof window_asks / sizeof *window_asks; i++)
+            if (window_asks[i] == back) return 0;
+    }
+    return 1;
+}
+
+void ms1_window(uint32_t obj, uint32_t pc, uint32_t stack) {
     if (!left_margin) return;
     stage_list(obj);
     int counted = obj >= 0x100440 && obj < 0x106e00 && (bus_wram()[obj - 0x100000 + 0x12] & 2);
-    int state = !counted ? 0 : camera_still >= 120 ? 2 : 1;
+    int state = !counted || window_leaves(obj, pc, stack) ? 0 : camera_still >= 120 ? 2 : 1;
     if (state == window_now) return;
     for (size_t i = 0; i < sizeof sites / sizeof sites[0]; i++) {
         size_t a = sites[i].offset;
@@ -328,6 +389,15 @@ void ms1_window(uint32_t obj) {
         live_rom[a + 1] = (uint8_t)v;
     }
     window_now = state;
+}
+
+// All that enemies fire or throw asks the general window, except one lobbed shell (its step is 76efa). At 76f1a it
+// compares its x with 320 itself, and would be gone beside the 4:3 picture. exec.c goes past that test for this shell
+// while it is on the wide picture.
+int ms1_shell(uint32_t obj) {
+    if (!left_margin || obj < 0x100440 || obj >= 0x106e00) return 0;
+    int x = (int16_t)bus_peek16(obj + 0x22);
+    return bus_peek16(obj) == 7 && bus_peek16(obj + 2) == 0x6efa && x > -left_margin - 16 && x < 320 + left_margin + 16;
 }
 
 // Every byte of the program that Full width changed: the cartridge's, and the wide one.
@@ -356,7 +426,8 @@ static void demo_or_game(void) {
     if (!turn && !changed_held) return;
     if (turn) {
         left_margin = play ? full_margin : 0;
-        ground_n = 0;
+        if (!play || !ground_loaded) ground_n = 0;
+        ground_loaded = 0;
         window_now = 0;
         live_rom[0x969e8] = live_rom[0x96a34] = 320 >> 8;
         live_rom[0x969e9] = live_rom[0x96a35] = 320 & 255;
@@ -394,6 +465,40 @@ static void ground_goes_on(void) {
         memcpy(ring + 128 * ((last + d) & 31), ring + 128 * (last & 31), 128);
 }
 
+// Mission 3, the climb: a ledge (level x 736 to 800) whose end the cartridge's limit keeps out of reach. The floor below it
+// (level height 1200) is under the picture once the camera is up here, so nobody walks off that end. The next ledge up
+// (1104, from level x 768) goes on to the right: free from there.
+static int ledge_ends(void) {
+    const int top = (int16_t)bus_peek16(0x106f74) + 16 * bus_peek16(0x106f90) + 1; // Level height = top - the screen's
+    int on = 0;
+    if (bus_peek16(0x106f7a) != 9 || bus_peek16(0x106f7c) != 0x2d94 || top - 1200 >= 256) return 0;
+    for (int side = 0; side < 2; side++) {
+        const uint32_t soldier = side ? 0x1004e0 : 0x100440;
+        if ((bus_peek16(0x10fdb6) >> (side ? 0 : 8) & 255) != 1) continue;
+        const int x = (int16_t)bus_peek16(soldier + 0x22), height = top - (int16_t)bus_peek16(soldier + 0x24);
+        const int ledge = x >= 224 && x <= 288 && height > 1104 && height <= 1152;
+        if (!ledge && x >= 276) return 0; // The limit is one for both: it must not hold him
+        on |= ledge;
+    }
+    return on;
+}
+
+// Mission 3, the ruined house: the street runs in under a ledge, and the rubble that leads up to it only comes after the
+// fight. Until then the way ends before the ledge (28098, a step of 4 past it), but never before the cartridge's end.
+static void way_ends(void) {
+    const int cam = bus_peek16(0x106f70) + 16 * bus_peek16(0x106f8e);
+    const int y = bus_peek16(0x106f74) + 16 * bus_peek16(0x106f90) - 312; // Of the rubble in column 200
+    int most = 305 + left_margin;
+    if (bus_peek16(0x106f7a) == 9 && bus_peek16(0x106f7c) == 0x2f16 &&
+        !bus_wram()[0x6fe8 + ((1600 & 0x1f0) << 3) + ((y & 0x1f8) >> 2)]) {
+        const int stop = 1584 - cam;
+        if (stop < most) most = stop < 279 ? 279 : stop;
+    }
+    if (most > 284 && cam == 512 && ledge_ends()) most = 284;
+    live_rom[0x28098] = (uint8_t)(most >> 8);
+    live_rom[0x28099] = (uint8_t)most;
+}
+
 // Fill only the unused negative columns of the opening collision ring (43f02). Other maps can legitimately start over
 // empty space. The snowfield already starts inside its collision map.
 static void entrance_floor(void) {
@@ -402,7 +507,8 @@ static void entrance_floor(void) {
     camera_still = cam == last ? camera_still + 1 : 0;
     last = cam;
     demo_or_game();
-    if (left_margin) ground_arrives(), ground_goes_on();
+    window_frame();
+    if (left_margin) ground_arrives(), ground_goes_on(), way_ends();
     if (!left_margin || bus_peek16(0x106f7a) != 9 || !(bus_peek16(0x106f78) & 0x100)) return;
     switch (bus_peek16(0x106f7c)) {
     case 0x1940:
@@ -421,6 +527,10 @@ static void entrance_floor(void) {
     for (int d = 1; 16 * (d - 1) < left_margin - x; d++)
         memcpy(ring + 128 * ((first + 32 - d) & 31), ring + 128 * first, 128);
 }
+#else
+// Without the translated code the margin is never extended, and these have nothing to do. exec.c still calls them.
+void ms1_ground(uint32_t obj, uint32_t list) { (void)obj; (void)list; }
+void ms1_window(uint32_t obj) { (void)obj; }
 #endif
 
 static void extended(uint8_t *rom, size_t size, int width) {
@@ -527,6 +637,10 @@ const ng_game_t k_mslug = {
 };
 
 unsigned ms1_program(uint8_t **at) {
+#ifndef MSLUG_HAVE_RECOMP
+    (void)at; // Nothing of the program is changed for the margin: as if no game had begun
+    return 0;
+#else
     if (!live_rom) return 0;
     size_t from = 0x969e8, to = 0x96a36;
     for (int i = 0; i < changed_n; i++) {
@@ -540,4 +654,5 @@ unsigned ms1_program(uint8_t **at) {
     }
     *at = live_rom + from;
     return (unsigned)(to - from);
+#endif
 }

@@ -1,6 +1,8 @@
 // Metal Slug 6 recomp: our own small front end (SDL3 + the libretro core + ms6_game.dll).
 // The game and the BIOS are read at run time from the player's mslug6.zip; nothing of them is in this program.
+#ifndef SLUG_PHONE	// (there the app calls main: SDL_main)
 #define SDL_MAIN_HANDLED
+#endif
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <SDL3/SDL_opengl.h>
@@ -8,6 +10,10 @@
 #include <windows.h>
 #define LIB_CORE "flycast_libretro.dll"
 #define LIB_GAME "ms6_game.dll"
+#elif defined(SLUG_PHONE)
+#include "win_linux.h"
+#define LIB_CORE "libms6core.so"	// (bare names: Android finds them in the app)
+#define LIB_GAME "libms6_game.so"
 #elif defined(__APPLE__)
 #include "win_linux.h"
 #define LIB_CORE "flycast_libretro.dylib"
@@ -17,7 +23,10 @@
 #define LIB_CORE "flycast_libretro.so"
 #define LIB_GAME "libms6_game.so"
 #endif
-#ifdef __APPLE__
+#ifdef SLUG_PHONE	// (OpenGL ES 3.0)
+#define GLSL "#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;"
+#define FINE 0
+#elif defined(__APPLE__)
 #define GLSL "#version 150"	// (the oldest a core profile takes there)
 #define FINE SDL_WINDOW_HIGH_PIXEL_DENSITY	// (a Retina screen's own pixels, not half of them made larger)
 #else
@@ -38,7 +47,10 @@
 #include "menu6.h"
 #include "over6.h"
 #include "wait6.h"
+#include "slug_crt.h"
 #include "buttons6.h"
+#include "launcher/src/bindings.h"
+#include "rewind6.h"
 #include "slug_capture.h"
 #include "slug_capture_words.h"
 #include "slug_run_facts.h"
@@ -49,8 +61,16 @@
 #include "shade6.h"
 #include "state_slots.h"
 #include "slug_attack.h"
+#include "slug_boss_late.h"
+#include "slug_debug.h"
 #include "hud.h"
 #include "slug_winsize.h"
+#include "slug_fast_sound.h"
+#include "music6.h"
+#include "phone6.h"
+#ifdef SLUG_PHONE
+#include <EGL/egl.h>
+#endif
 
 static const char *USAGE =
 	"ms6play --roms FOLDER [--wide [--area full|original]] [--fullscreen] [--save FOLDER] [--no-vsync] [--log]\n"
@@ -97,6 +117,9 @@ static void loadGl() {
 static void fail(const std::string &msg) {
 	fprintf(stderr, "%s\n", msg.c_str());
 	if (!hidden) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Metal Slug 6", msg.c_str(), nullptr);
+#ifdef SLUG_PHONE
+	fflush(nullptr); _Exit(1);	// (its threads may still run)
+#endif
 	exit(1);
 }
 static uintptr_t getFbo() { return fbo; }
@@ -125,10 +148,14 @@ static bool env(unsigned cmd, void *data) {
 	case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: ((retro_log_callback *)data)->log = logCb; return true;
 	case RETRO_ENVIRONMENT_SET_HW_RENDER: {
 		retro_hw_render_callback *cb = (retro_hw_render_callback *)data;
+#ifdef SLUG_PHONE
+		if (cb->context_type != RETRO_HW_CONTEXT_OPENGLES2 && cb->context_type != RETRO_HW_CONTEXT_OPENGLES3) return false;	// (the core says 2 for 3 as well: glsm.c)
+#else
 		if (cb->context_type != RETRO_HW_CONTEXT_OPENGL && cb->context_type != RETRO_HW_CONTEXT_OPENGL_CORE) return false;
+#endif
 		cb->get_current_framebuffer = getFbo; cb->get_proc_address = getProc; hw = *cb; return true;
 	}
-	case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: *(unsigned *)data = RETRO_HW_CONTEXT_OPENGL; return true;
+	case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: *(unsigned *)data = PHONE_OR(RETRO_HW_CONTEXT_OPENGLES3, RETRO_HW_CONTEXT_OPENGL); return true;
 	case RETRO_ENVIRONMENT_GET_VARIABLE: {
 		retro_variable *v = (retro_variable *)data;
 		static const struct { const char *k, *v; } o[] = {
@@ -201,7 +228,7 @@ static bool pair(const SDL_Event &e) {
 	const int bit = e.gbutton.button == SDL_GAMEPAD_BUTTON_START ? 1 : e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK ? 2 : 0; if (!bit) return false;
 	int &h = held[e.gbutton.which];
 	if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) { h &= ~bit; pairDone = false; if (!h) pairKept = false; return false; }
-	h |= bit; if (h != 3 || pairDone) return false;
+	h |= bit; if (pairDone || (h != 3 && !(bit == 2 && buttons6select(e.gbutton.which, !set6(S_COINS))))) return false;
 	return pairDone = pairKept = true;
 }
 // checks only (hidden runs): MS6_PAD=letters, one each 8 looks: a pretended gamepad's s b Start and Select down, S B up, x X both at once, P the panel for the buttons, p stopped, 1..8 west south east north, the shoulders and the triggers for as long, . nothing (and what the game gets, as it changes)
@@ -220,7 +247,7 @@ static void padStep(bool inMenu) {
 	if (strchr("bBxX", c)) set(SDL_GAMEPAD_BUTTON_BACK, c == 'b' || c == 'x');
 	for (int i = 0; i < 6; i++) { static const int b[] = {SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}; set(b[i], c == '1' + i); }
 	SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, c == '7' ? 32767 : -32768); SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, c == '8' ? 32767 : -32768);
-	if (c == 'P' && inMenu) buttons6setup(); if (c == 'p') padStop = true;
+	if (c == 'P' && inMenu) buttons6setup(!set6(S_COINS)); if (c == 'p') padStop = true;
 }
 static void readInput() {	// buttons6.h's order into the game's
 	static const int BIT[] = {B_UP, B_DOWN, B_LEFT, B_RIGHT, B_B, B_A, B_Y, B_R, B_X, B_START, B_SEL};
@@ -228,9 +255,8 @@ static void readInput() {	// buttons6.h's order into the game's
 	const bool alt = SDL_GetModState() & SDL_KMOD_ALT;
 	for (int p = 0; p < 2; p++) { buttons[p] = 0; for (int a = 0; a < 11 && !alt; a++) if (now[p] & 1u << a) buttons[p] |= 1u << BIT[a]; }
 	if (padTest) { static unsigned was[2]; for (int p = 0; p < 2; p++) if (buttons[p] != was[p]) printf("HOLDS %d %05x\n", p + 1, was[p] = buttons[p]), fflush(stdout); }
-	if (ks[SDL_SCANCODE_F2] && !buttons6uses(SDL_SCANCODE_F2)) buttons[0] |= 1u << B_TEST;
-	if (ks[SDL_SCANCODE_F3] && !buttons6uses(SDL_SCANCODE_F3)) buttons[0] |= 1u << B_SERVICE;
-	{ const unsigned t = buttons6tools(pads, ks), fresh = t & ~toolsHeld; toolsHeld = t; if (set6(S_POINT) && fresh & 7) pointAsk = fresh & 2 ? 1 : fresh & 1 ? 2 : 3; }
+	for (int k = 1; k < SDL_SCANCODE_COUNT; k++) if (ks[k]) { const int hot = buttons6hot((SDL_Scancode)k); if (hot == recomp::kHotTest) buttons[0] |= 1u << B_TEST; if (hot == recomp::kHotService) buttons[0] |= 1u << B_SERVICE; }
+	{ const unsigned t = buttons6tools(pads, ks), fresh = t & ~toolsHeld; toolsHeld = t; if (set6(S_REWIND) && t & 16) pointAsk = 0; else if (set6(S_POINT) && fresh & 7) pointAsk = fresh & 2 ? 1 : fresh & 1 ? 2 : 3; }
 	if (pairKept) for (unsigned &b : buttons) b &= ~(1u << B_START | 1u << B_SEL);	// (the menu was closed with them)
 }
 // The game's own test menu's settings: where the menu keeps them (8CE93444..47), and the copy the game takes from there when it starts up
@@ -251,8 +277,10 @@ static void gameSettings(unsigned char *ram) {
 	const struct { int row, v; unsigned menu, now; } o[] = {{S_LIVES, lives[set6(S_LIVES)], 0xE93444, 0x2EF834}, {S_CONTINUE, !set6(S_CONTINUE), 0xE93445, 0x2EF835},
 			{S_DIFFICULTY, level[set6(S_DIFFICULTY)], 0xE93446, 0x2EF836}, {S_TIME, set6(S_TIME), 0xE93447, 0x386910}, {S_BLOOD, !set6(S_BLOOD), 0xE93449, 0x2EF838}, {S_DEMO, !set6(S_DEMO), 0x386911, 0x386911},
 			{S_LANG, set6(S_LANG) ? 3 : 0, 0x386913, 0x38693F}};
-	for (auto &i : o) if (!slugattack::On() || i.row == S_LANG || i.row == S_COINS) ram[i.menu] = ram[i.now] = (unsigned char)i.v;	// (our rows always count, chosen or as they first are; the test menu keeps what we have no row for)
-	if (slugattack::On()) {	// (a run has the arcade's own: 3 lives, level 4, 60, from Mission 1; the operator's settings are left as they are)
+	const bool arcade = slugattack::On() && !slugattack::Timed();	// (a Speedrun has the player's own)
+	for (auto &i : o) if (!arcade || i.row == S_LANG || i.row == S_COINS) ram[i.menu] = ram[i.now] = (unsigned char)i.v;	// (our rows always count, chosen or as they first are; the test menu keeps what we have no row for)
+	if (slugattack::Timed()) return;	// (from Mission 1)
+	if (arcade) {	// (a run has the arcade's own: 3 lives, level 4, 60, from Mission 1; the operator's settings are left as they are)
 		for (auto &i : o) if (i.row != S_DEMO && i.row != S_COINS && i.row != S_LANG) ram[i.now] = i.row == S_LIVES || i.row == S_DIFFICULTY ? 3 : 0;
 		return;
 	}
@@ -274,17 +302,28 @@ static void easyMission(unsigned char *ram) {
 	// (begun at a later part: a stage names the next one by its place in the mission, so the list goes back for that too, and the stage's own place, +7, is put right)
 	for (int k = 0; k < 5; k++) if ((k || go[0][0] != own[0][0]) && first == go[k][0] && now == stageOf(k)) { ram[0x3d3cf6] = ram[0x3fb93a] = (unsigned char)k; ram[0x3d3cf7] = (unsigned char)((go[k][0] - own[k][0]) / 0x34); memcpy(ram + 0x237a50, own, sizeof own); back = k; return; }
 }
-// Rapid fire: held, the button goes down for two pictures and up for two, on foot with a weapon that fires once a press
+// Boss Rush: every mission begins at its last stage, the boss's. As each has loaded, its line in the list and its place in the mission are put right, as in easyMission. Against one boss: the game begins
+// there, and its count of missions is put right too
+static void rushMission(unsigned char *ram) {
+	static const unsigned char first[] = {0, 4, 9, 14, 18}, boss[] = {3, 7, 13, 17, 23}; static bool moved; unsigned own[10][2], end; missionList(own, true); unsigned char *const list = ram + 0x237a50; const int one = slugattack::Only();
+	if (!slugattack::Rush()) { if (moved) memcpy(list, own, sizeof own); moved = false; return; }
+	memcpy(&end, list + 40, 4); if (end != own[5][0]) return;	// (not there yet: the board has just started)
+	if (ram[0x333f90] != 3) { for (int k = 0; k < 5; k++) { const int m = one ? one - 1 : k; const unsigned at[] = {own[m][0] + 0x34 * (boss[m] - first[m]), own[m][1]}; memcpy(list + 8 * k, at, 8); } moved = true; return; }
+	unsigned fn, at, line; memcpy(&fn, ram + 0x3bccc0, 4); memcpy(&at, ram + 0x3bcd68, 4); const int k = one ? one - 1 : ram[0x3d3cf6], l = one ? 0 : k;
+	if (fn < 0x8c069000 || fn >= 0x8c06c000 || at != 0x8c3d3cf0 || k > 4 || (ram[0x3fb922] | ram[0x3fb923] << 8) != boss[k]) return;
+	memcpy(&line, list + 8 * l, 4); if (line == own[l][0]) return;
+	ram[0x3fb93d] &= 0xfe;	// (bit 0: this mission is won. After Mission 4's boss the game leaves it on for the next one, which would be over at once)
+	ram[0x3d3cf7] = (unsigned char)(boss[k] - first[k]); memcpy(list + 8 * l, own[l], one ? 40 : 4); if (one) ram[0x3d3cf6] = ram[0x3fb93a] = (unsigned char)k;
+}
+// Rapid fire: held, the button goes down for two pictures and up for two, on foot and in a Slug: every weapon fires once a press
 static void rapidFire(const unsigned char *ram) {
 	static unsigned since[2]; static bool down[2];
 	for (int p = 0; p < 2; p++) {
 		if (!(buttons[p] & 1u << B_B)) { down[p] = false; continue; }
 		if (!down[p] || frameNo < since[p]) down[p] = true, since[p] = frameNo;
 		const unsigned o = 0x3bce20 + p * 0xb4; unsigned fn, d; memcpy(&fn, ram + o + 8, 4); memcpy(&d, ram + o + 0xb0, 4);
-		if (fn < 0x8c080000 || fn >= 0x8c084800 || d >> 24 != 0x8c) continue;	// (8C084800 on: in a Slug)
-		const unsigned w = ram[(d & 0xffffff) + 0x53]; if (w > 19) continue;
-		const unsigned beat = w && ram[0x2388d2 + w * 20 + 2] == 0xff ? 12 : 4;	// (the machine guns and lasers fire one burst a press: a press for each burst)
-		if ((frameNo - since[p]) % beat >= beat - 2) buttons[p] &= ~(1u << B_B);
+		if (fn < 0x8c080000 || fn >= 0x8c085000 || d >> 24 != 0x8c) continue;	// (his own steps, 8C084800 on: in a Slug)
+		if ((frameNo - since[p]) % 4 >= 2) buttons[p] &= ~(1u << B_B);
 	}
 }
 static bool justLoaded, justMenu;
@@ -297,6 +336,31 @@ static void attackStep(const unsigned char *ram) {
 	unsigned score; for (int k = score = 0; k < 4; k++) score = score * 100 + (ram[0x3869be + 3 - k] >> 4) * 10 + (ram[0x3869be + 3 - k] & 15);
 	const int s = ram[0x3d3b0d], player = s == 2 ? 1 : s == 3 ? 2 : 3; const bool game = ram[0x3d3b10] == 1; const int mode = game ? 2 : 1;	// (2 playing, 3 at CONTINUE?, 5 over; the block is empty at the title and in the demos)
 	slugattack::Step(player, mode, game, score, false);
+}
+static void attackBegin(const std::string &where, int kind) {	// (a Speedrun or Boss Rush: with the player's own difficulty and lives)
+	static const char *const level[] = {"4", "1", "2", "3", "5", "6", "7", "8"}, *const lives[] = {"3", "1", "2", "4", "5", "6", "7", "8", "9"};
+	const auto bosses = slugboss::BossNames(slugboss::kSix); const size_t one = std::max(kind - slugattack::kBossRush, 0);	// (his mission)
+	slugattack::Begin(where, kind, one && one <= bosses.size() ? bosses[one - 1] : ""); slugattack::Rules(level[set6(S_DIFFICULTY)], lives[set6(S_LIVES)]);
+}
+// The clock of a Speedrun (slug_timer.h): what this picture is. The words: attackStep's, the autosave's and easyMission's
+static slugtimer::Look runLook(const unsigned char *ram) {
+	const auto rd = [&](unsigned a) { unsigned v; memcpy(&v, ram + a, 4); return v; }; slugtimer::Look look;
+	if (ram[0x333f90] != 3 || ram[0x3d3b10] != 1) return look;
+	look.plays = ram[0x3d3b0d] == 2; look.asked = ram[0x3d3b0d] > 2;	// (all his lives lost, whether the count is there already or not)
+	const unsigned stage = rd(0x3FB920) >> 16, state = ram[0x3fb93d], o = 0x3bce20;	// (the state, a byte 3 to 5 have too: bit 1 the player may act)
+	look.lands = stage < 4 && state & 2 && look.plays && ram[o + 36] & 0x80;	// (bit 7: his feet are on the ground; he can be steered before that, once he lets go of the parachute)
+	if (stage == 23) for (unsigned b = 0x3bc9e8; b < 0x3d3a00; b += 0xb4) look.beaten |= rd(b + 8) == 0x8c110238;	// (the step the last boss takes with the last hit, and only then; nothing can hurt it after that)
+	return look;
+}
+// Boss health bar (slug_boss_late.h)
+static slugboss::Look bossNow;
+static void bossStep(const unsigned char *ram, bool fresh) {
+	static slugboss::LateFight fight; if (fresh) fight.Lost();
+	if (!slugattack::BossBar(set6(S_BOSS)) || ram[0x333f90] != 3 || ram[0x3d3b10] != 1) { bossNow = {}; fight.Lost(); return; }
+	bossNow = fight.Step(slugboss::kSix, ram[0x3fb922] | ram[0x3fb923] << 8, 512, runLook(ram).beaten, [ram](int i, uint32_t &step, int &left) {
+		const unsigned o = 0x3bc9e8 + i * 0xb4; if (o >= 0x3d3a00 || ram[o + 3] != 0x8c) return;
+		memcpy(&step, ram + o + 8, 4); left = (short)(ram[o + 140] | ram[o + 141] << 8);
+	});
 }
 // 8C333F90: 0 the title and what comes before it, 1 mode select, 2 the wall breaks, 3 soldier select (and the game after it); 8C386908: credits
 static bool driving; static unsigned driveFrom;
@@ -321,7 +385,7 @@ static void toSelect(const unsigned char *ram) {
 }
 static void freePlay(unsigned char *ram, bool ready, int run) {	// run: one is recorded (1) or played back (2); ready: past the first start's kept state, which must hold the game as it is
 	static int was, held; if (run != was || justLoaded) held = ram[0xeb9d18]; was = run;
-	int v = -1; if (slugattack::On() || slugattack::Asked()) v = 0; else if (run) v = held; else if (ready) v = !set6(S_COINS) || toTitle;	// (on the way to the title always free play: the game leaves out its logos then)
+	int v = -1; if (slugattack::Timed() ? false : slugattack::On() || slugattack::Asked()) v = 0; else if (run) v = held; else if (ready) v = !set6(S_COINS) || toTitle;	// (on the way to the title always free play: the game leaves out its logos then)
 	if (v >= 0) ram[0xeb9d18] = ram[0xeb9d90] = ram[0x405dee] = (unsigned char)v;
 }
 static unsigned runFrom = 300;	// (what is in memory before is of the game left)
@@ -342,6 +406,8 @@ static void firstWeapon(unsigned char *ram, bool fresh) {
 		if ((fn & 0xffff) < 0x200) continue;	// (8C0800D4: still dropping in)
 		unsigned char *a = ram + (d & 0xffffff); const unsigned char *t = ram + 0x2388d2 + id * 20; short n; memcpy(&n, t + (a[0] == 3 ? 10 : a[0] == 4 ? 14 : 4), 2); if (ram[0x333f88] == 1 && n > 0) n *= 2;
 		a[0x5e] = 1; a[0x60] = id; memcpy(a + 0x64, &n, 2); memcpy(a + 0x58, &n, 2); a[0x53] = id; a[0x52] = t[2]; w.due = 0;
+		// ... and the soldier's pictures for this kind of weapon, as the game chooses them when he takes one (8C07D3DC): without them he stood still with a laser
+		a[0x3a] = 0; a[0x39] = ram[0x30c441 + ram[0x30c424 + id] * 4 + ram[0x30c420 + a[0x36]]];
 	}
 }
 // Infinite vehicle armor: the ridden Slug's block (8C3FC2C0, 52 bytes a player: +20 armor, +2C the kind of Slug); the full armor is in the kinds' table (8C23BEC8, 16 bytes each, +A)
@@ -374,20 +440,19 @@ static void drawBoxes(const SDL_FRect &at, int w, int h, int ww, int wh) {	// th
 			if (x(b.x1) > x(b.x0) && y(b.y1) > y(b.y0)) over6mark(x(b.x0), y(b.y0), x(b.x1), y(b.y1), 0x50000000u | rgb, 0xf0000000u | rgb); }
 	}
 }
-// Cheats: before each picture, for both players. A player's object leads to the box it is hit in (+90, none: nothing hits it; the game's own is put back) and to its data (+B0): weapon now +53, its rounds +58,
+// Cheats: before each picture, for both players. A player's object leads to its data (+B0): the time nothing hits him after a new life +18 (counts down; items can be picked up meanwhile, at 1 the P1 mark is not drawn), weapon now +53, its rounds +58,
 // the two carried +60/+64 and +68/+6C. Grenades: 3D3B0F, 3D3C0F. All are put back when they fall, never raised. Lives left: 3D3B07, 3D3C07; the clock: 3FB939 (two digits); a fast count down is no clock running and goes on.
 static void cheats(unsigned char *ram, bool fresh) {	// fresh: a save was just loaded, nothing before it counts
-	static struct { unsigned at, weapon[3], left[3], bombs, box, lives; } was[2]; static unsigned clock, clockAt; if (fresh) memset(was, 0, sizeof was), clock = 0;
+	static struct { unsigned at, weapon[3], left[3], bombs, lives; } was[2]; static unsigned clock, clockAt; if (fresh) memset(was, 0, sizeof was), clock = 0;
 	if (ram[0x3fb939] < clock && set6(S_CLOCK)) { if (frameNo - clockAt > 60 && clock - ram[0x3fb939] <= 7) ram[0x3fb939] = clock; clockAt = frameNo; }
 	if (ram[0x3fb939] != clock) clock = ram[0x3fb939], clockAt = frameNo;
 	if (set6(S_ARMOR)) armorFull(ram, fresh);
 	for (int p = 0; p < 2; p++) {
 		const unsigned o = 0x3bce20 + p * 0xb4; unsigned fn, d; memcpy(&fn, ram + o + 8, 4); memcpy(&d, ram + o + 0xb0, 4);
 		if (d >> 24 != 0x8c || fn >> 16 != 0x8c08) { was[p].at = 0; continue; }
-		unsigned box; memcpy(&box, ram + o + 0x90, 4); if (box) was[p].box = box;
-		if (set6(S_INVINCIBLE)) memset(ram + o + 0x90, 0, 4); else if (!box && was[p].box) memcpy(ram + o + 0x90, &was[p].box, 4), was[p].box = 0;
 		unsigned char &lives = ram[0x3d3b07 + p * 0x100]; if (set6(S_INFLIVES) && lives < std::max(was[p].lives, 1u)) lives = std::max(was[p].lives, 1u); was[p].lives = lives;	// (1: with none left the game ends in the same step he dies)
 		unsigned char *a = ram + (d & 0xffffff); auto &w = was[p]; const bool same = w.at == d; w.at = d;
+		short safe; memcpy(&safe, a + 0x18, 2); if (set6(S_INVINCIBLE) && safe < 1) safe = 1, memcpy(a + 0x18, &safe, 2);	// (not the box he is hit in: he picks things up with it too)
 		static const int W[] = {0x53, 0x60, 0x68}, N[] = {0x58, 0x64, 0x6c};
 		for (int i = 0; i < 3; i++) {
 			unsigned short n; memcpy(&n, a + N[i], 2);
@@ -421,11 +486,13 @@ static bool saveState(int n) {
 	auto put = (decltype(&::retro_serialize))(void *)GetProcAddress(coreDll, "retro_serialize");
 	std::vector<unsigned char> b(size()); if (!put(b.data(), b.size())) return false;
 	size_t used = b.size(); while (used && !b[used - 1]) used--;	// (the room asked for is far more than is used)
+	if (music6::Now().song >= 0) used = std::min(used + 4096, b.size());	// (its last values may be zeros: the song stays behind them)
 	const StateHead h = {{'M', 'S', '6', 'S'}, 1, stateMode, (unsigned)b.size()};
 	CreateDirectoryA(slotDir().c_str(), nullptr);
 	const std::string to = slotFile(n), part = to + ".part";
 	FILE *f = fopen(part.c_str(), "wb"); if (!f) return false;
-	const bool ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(b.data(), 1, used, f) == used;
+	const bool ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(b.data(), 1, used, f) == used
+		&& (music6::Now().song < 0 || fwrite(&(const music6::Place &)music6::Now(), sizeof(music6::Place), 1, f) == 1);	// (behind it, where the core never looks)
 	if (fclose(f) || !ok) { DeleteFileA(part.c_str()); return false; }
 	if (!MoveFileExA(part.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING)) return false;
 	if (shared) recomp::slots::Write(to, whereNow(), haveFrame ? readPicture().data() : nullptr, lastW, lastH, lastW, recomp::slots::Pixels::Abgr, stateMode ? (float)lastW / lastH : 4.f / 3);
@@ -437,11 +504,14 @@ static const char *loadState(int n) {	// null: loaded; else why not
 	if (fread(&h, sizeof h, 1, f) != 1 || memcmp(h.id, "MS6S", 4) || h.version != 1 || h.size > 256u << 20) why = "NOT A SAVE";
 	else if ((h.mode == 2) != (stateMode == 2)) why = "OTHER PLAY AREA";
 	else { b.resize(h.size); if (!fread(b.data(), 1, b.size(), f)) why = "NOT A SAVE"; }
+	music6::Place song{{}, -1}; if (!why && !fseek(f, -(long)sizeof song, SEEK_END) && (fread(&song, sizeof song, 1, f) != 1 || memcmp(song.id, "SONG", 4))) song.song = -1;
+	if (!why && song.song >= 0) { const long at = ftell(f) - (long)sizeof h - (long)sizeof song; for (size_t i = 0; at >= 0 && i < sizeof song && at + i < b.size(); i++) b[at + i] = 0; }	// (not the core's)
 	fclose(f); if (why) return why;
 	if (!started) { loadWaits = n; if (n) tell("LOADS AS SOON AS THE GAME HAS STARTED"); return nullptr; }
 	driving = toTitle = false; cameFromSave = true;
 	auto get = (decltype(&::retro_unserialize))(void *)GetProcAddress(coreDll, "retro_unserialize");
 	if (!get(b.data(), b.size())) return "NOT A SAVE";
+	music6::Loaded(song);
 	if (!stateMode && h.mode) for (unsigned a : {0x0CCABCu, 0x0CCD80u}) { const unsigned was = 0x443AC000, ten = 0x44300000, own = 0x44200000; if (!memcmp(ramNow() + a, &was, 4) || !memcmp(ramNow() + a, &ten, 4)) memcpy(ramNow() + a, &own, 4); }
 	if (slugattack::On()) slugattack::Drop();
 	return nullptr;
@@ -450,13 +520,21 @@ static const char *loadState(int n) {	// null: loaded; else why not
 static Uint64 resumeAt;	// (the countdown after the menu)
 static std::vector<std::array<unsigned, 2>> attempt, lastTry; static size_t replayAt = ~(size_t)0; static bool pointThere;	// (what was pressed since the point; ~0: nobody replays)
 static const char *practicePoint(bool set) {
-	static std::vector<unsigned char> kept;
-	if (!set) { if (kept.empty()) return "NO PRACTICE POINT YET"; return ((decltype(&::retro_unserialize))(void *)GetProcAddress(coreDll, "retro_unserialize"))(kept.data(), kept.size()) ? cameFromSave = true, "" : "NOT A SAVE"; }
+	static std::vector<unsigned char> kept; static music6::Place song;
+	if (!set) { if (kept.empty()) return "NO PRACTICE POINT YET"; return ((decltype(&::retro_unserialize))(void *)GetProcAddress(coreDll, "retro_unserialize"))(kept.data(), kept.size()) ? cameFromSave = true, music6::Loaded(song), "" : "NOT A SAVE"; }
 	if (!started) return "WAIT UNTIL THE GAME HAS STARTED";
 	std::vector<unsigned char> b(((decltype(&::retro_serialize_size))(void *)GetProcAddress(coreDll, "retro_serialize_size"))());
 	if (!((decltype(&::retro_serialize))(void *)GetProcAddress(coreDll, "retro_serialize"))(b.data(), b.size())) return "NOT SAVED";
-	kept = b; attempt.clear(); pointThere = true; return "PRACTICE POINT SET HERE";
+	kept = b; song = music6::Now(); attempt.clear(); pointThere = true; return "PRACTICE POINT SET HERE";
 }
+// Fast forward (Training): held now; how many times as fast (0: as fast as it goes)
+static bool fastHeld() { return tool(S_FAST) && !hidden && (toolsHeld & 8); }
+// Rewind (Training, rewind6.h)
+struct Back { music6::Place song; size_t run, tries; unsigned point; };	// (the steps of a recorded run, those since the practice point, which point)
+static Rewind6<Back> back6; static unsigned backHeld, wentBack, pointNo; static bool backTest;
+static bool rewinds() { return tool(S_REWIND) && (backTest || ((!hidden || padTest) && toolsHeld & 16)); }
+static int fastTimes() { constexpr int times[] = {0, 2, 3, 4, 6, 8}; return times[std::clamp(set6(S_FASTSPEED), 0, 5)]; }
+static slugsound::FastSound fastSound; static std::vector<int16_t> fastPlayed;	// (slug_fast_sound.h)
 // ---- Runs (launcher/shared/slug_capture12.cpp's, for this board): where the game was and every step's buttons since. The same buttons from the same place give the same game.
 namespace runs {
 constexpr int kBlock = 60, kKeeps = 6; constexpr double kRate = 59.8266;
@@ -557,13 +635,18 @@ static bool play() {
 	clockAt.assign(1, 0); for (const Step &s : run.steps) clockAt.push_back(clockAt.back() + (s.b[0] >> 31 ? 2 : 1));
 	slotNow = which; at = skipTo = 0; differs = false; hint = 0; held = ~0; doing = kPlays; tell("RUN " + std::to_string(which)); return true;
 }
+static size_t step() { return doing == kRecords ? at + 1 : 0; }	// (0: none is recorded)
+static void rewound(size_t to) {	// the game is a moment ago again: so is the run. One that began later is over
+	if (doing != kRecords) return; if (!to || to - 1 > run.steps.size()) return save();
+	at = to - 1; run.steps.resize(at); run.blocks.resize(at / kBlock);
+}
 static void lost() { save(); stop(false); }	// (another game is about to take this one's place)
 static size_t stepAt(double sixtieths) { return std::upper_bound(clockAt.begin(), clockAt.end(), (unsigned)std::max(sixtieths, 0.)) - clockAt.begin() - 1; }
 // Before a step, with the player's buttons as read. true: another game than a moment ago (a state was put back)
 static bool turn(bool ready) {
 	bool other = false; if (scripted & 8) wanted = kRecords; if (scripted & 16) wanted = kPlays;
 	if (doing == kRecords && settings() != run.set) save("A SETTING CHANGED: THE RUN ENDS HERE");
-	if (wanted && slugattack::On()) wanted = kNone, tell(SLUG_CAP_ATTACK);
+	if (wanted && slugattack::On()) wanted = kNone, tell(slugattack::NotHere());
 	if (wanted && doing == kNone && !ready) wanted = kNone, tell("WAIT UNTIL THE GAME HAS STARTED");
 	if (wanted) {
 		const int ask = wanted, was = doing; wanted = kNone;
@@ -600,33 +683,66 @@ static void sign() {
 }
 }
 static int waiting();
-// While it loads, the game's window sometimes ended up behind the others (a new window for HDR and shaders, a screen that switches): once back to the front
-static void toFront() {
-	static bool did; if (did || hidden) return;
-	did = true; SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1"); SDL_RaiseWindow(window); SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "0");
+static bool onCrt() { static const bool on = slug_crt_on(); return on; }
+// The game's window sometimes stayed behind the launcher, or ended up there while it loaded (a new window for HDR and shaders, a screen that
+// switches). So, from the first picture until it has been in front with the loading done: GunRun is asked for the right to come to the front
+// (game_process.cpp), which it has and this program doesn't, and only being there counts. A player who goes to another program is left there
+static void askForFront() {
+#ifdef _WIN32
+	static bool done, was; static int asked, again; static Uint64 next; static HWND first;	// first: what was in front as the window came
+	static HANDLE ask, given;
+	if (done || hidden || !window || SDL_GetTicks() < next) return;
+	next = SDL_GetTicks() + 500;
+	if (!asked) if (const char *name = getenv("SLUG_FRONT")) ask = OpenEventA(EVENT_MODIFY_STATE, FALSE, (std::string(name) + "ask").c_str()), given = OpenEventA(SYNCHRONIZE, FALSE, (std::string(name) + "given").c_str());
+	const HWND own = (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr), front = GetForegroundWindow();
+	if (front == own) { was = true; done = waiting() < 0; return; }
+	if (!first) first = front;
+	if (was) was = false, again++;	// it was there and lost it: once more, not again and again
+	bool elsewhere = again > 1;
+	if (front && front != first) {
+		DWORD id = 0, size = MAX_PATH; char name[MAX_PATH] = ""; GetWindowThreadProcessId(front, &id);
+		if (HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id)) { if (!QueryFullProcessImageNameA(p, 0, name, &size)) *name = 0; CloseHandle(p); }
+		const char *file = strrchr(name, '\\'); if (id != GetCurrentProcessId() && (!file || _stricmp(file + 1, "GunRun.exe"))) elsewhere = true;
+	}
+	if (elsewhere || ++asked > 10) { done = true; return; }
+	const bool may = ask && given && SetEvent(ask) && WaitForSingleObject(given, 100) == WAIT_OBJECT_0;
+	SetForegroundWindow(own);
+	if (GetForegroundWindow() != own) { SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1"); SDL_RaiseWindow(window); SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "0"); }
+	fprintf(stderr, "window: asked for the front (%s), %s\n", may ? "GunRun gave the right" : "no answer from GunRun", GetForegroundWindow() == own ? "got it" : "not there yet");
+#endif
 }
 static Uint64 pressedAt, readAt; static double pressMs = -1;	// (a press waiting to be shown, ns; the last reading of the buttons; ms from one to its picture)
+static unsigned fastOffHeld = ~0u;
+static void fastOff() {	// Fast forward's button while it is off in the menu: says so, once a press. Not at the title, in demos and runs
+	const unsigned now = started ? buttons6off(pads, SDL_GetKeyboardState(nullptr)) & ((set6(S_FAST) ? 0 : 8) | (set6(S_REWIND) ? 0 : 16)) : 0, fresh = now & ~fastOffHeld; fastOffHeld = now;
+	if (fresh && !slugattack::On() && !runs::playing() && !paused && ramNow()[0x3d3b10] == 1 && ramNow()[0x3d3b0d]) tell(fresh & 16 ? "REWIND IS OFF. TURN IT ON UNDER TRAINING." : "FAST FORWARD IS OFF. TURN IT ON UNDER TRAINING.");
+}
+static unsigned statesHeld = ~0u;	// (what is down as the game starts or the menu closes is no press)
+static void stateDo(unsigned press) {	// Save state 1, Load state 2, the slot before 4, after 8: F5, F9, F6, F7 or the player's own
+	if (press & 16) quit = true;
+	else if (press & 3) { if (slugattack::Timed()) tell(slugattack::NotHere()); else stateAsk = press & 1 ? 1 : 2; }
+	else if (press & 12) slot = press & 4 ? slot > 1 ? slot - 1 : 99 : slot < 99 ? slot + 1 : 1, tell("SLOT " + std::to_string(slot));
+}
+static bool makersAsked = false;	// the Debug menu hotkey
 static void events() {
+	askForFront();
 	SDL_Event e; if (padTest) { padStep(false); if (padStop) padStop = false, paused = !paused; }
 	while (SDL_PollEvent(&e)) {
 		if (pair(e)) menuAsked = true;
 		if (!pressedAt && ((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && buttons6uses(e.key.scancode)) || e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)) pressedAt = e.common.timestamp;
 		if (e.type == SDL_EVENT_QUIT) quit = true;
-		else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_O && !buttons6uses(SDL_SCANCODE_O)) { if (paused) steps++; else paused = true; }	// (held: picture after picture)
+		else if (e.type == SDL_EVENT_KEY_DOWN && buttons6hot(e.key.scancode) == recomp::kHotStep) { if (slugattack::Timed()) tell(slugattack::NotHere()); else if (paused) steps++; }	// (only while it stands. Held: picture after picture)
 		else if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
 			static const bool leaves = getenv("RECOMP_ESC_QUITS") && *getenv("RECOMP_ESC_QUITS") == '1';	// (GunRun --esc-quits)
 			if (e.key.scancode == SDL_SCANCODE_ESCAPE && (leaves || set6(S_ESC))) quit = true;
 			else if (e.key.scancode == SDL_SCANCODE_ESCAPE || e.key.scancode == SDL_SCANCODE_F1) menuAsked = true;
-			if (e.key.scancode == SDL_SCANCODE_F11 || (e.key.scancode == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT)))
+			if (!onCrt() && (e.key.scancode == SDL_SCANCODE_F11 || (e.key.scancode == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT))))
 				SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
-			if (!buttons6uses(e.key.scancode)) switch (e.key.scancode) {
-			case SDL_SCANCODE_P: paused = !paused; break;
-			case SDL_SCANCODE_F5: stateAsk = 1; break;
-			case SDL_SCANCODE_F9: stateAsk = 2; break;
-			case SDL_SCANCODE_F6: slot = slot > 1 ? slot - 1 : 99; tell("SLOT " + std::to_string(slot)); break;
-			case SDL_SCANCODE_F7: slot = slot < 99 ? slot + 1 : 1; tell("SLOT " + std::to_string(slot)); break;
-			case SDL_SCANCODE_F8: runs::wanted = e.key.mod & SDL_KMOD_SHIFT ? runs::kPlays : runs::kRecords; break;
-			case SDL_SCANCODE_F12:
+			switch (buttons6hot(e.key.scancode)) {
+			case recomp::kHotPause: if (slugattack::Timed()) tell(slugattack::NotHere()); else paused = !paused; break;
+			case recomp::kHotDebug: makersAsked = true; break;
+			case recomp::kHotRecord: runs::wanted = e.key.mod & SDL_KMOD_SHIFT ? runs::kPlays : runs::kRecords; break;
+			case recomp::kHotShot:
 				if (e.key.mod & SDL_KMOD_ALT) { if (e.key.mod & SDL_KMOD_SHIFT) cap_last(); else cap_video(); }
 				else if (!(e.key.mod & (SDL_KMOD_SHIFT | SDL_KMOD_CTRL))) shotAsked = true;
 				break;
@@ -637,14 +753,15 @@ static void events() {
 		else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && (e.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK || e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK)) {
 			SDL_Gamepad *g = SDL_GetGamepadFromID(e.gbutton.which); if (g && SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_LEFT_STICK) && SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) cap_video();
 		}
-		else if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) { focused = false; if (waiting() >= 0) toFront(); }
-		else if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED) focused = true;
+		else if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) focused = false;
+		else if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED) focused = true, buttons6again();
 		else if (e.type == SDL_EVENT_GAMEPAD_ADDED) { if (SDL_Gamepad *g = SDL_OpenGamepad(e.gdevice.which)) pads.push_back(g); }
 		else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) {
 			for (size_t i = 0; i < pads.size(); i++)
 				if (SDL_GetGamepadID(pads[i]) == e.gdevice.which) { SDL_CloseGamepad(pads[i]); pads.erase(pads.begin() + i); break; }
 		}
 	}
+	{ unsigned none[2]; const bool *ks = SDL_GetKeyboardState(nullptr); buttons6now(pads, ks, none); const unsigned t = buttons6states(pads, ks); static const Uint64 began = SDL_GetTicks(); if (SDL_GetTicks() - began > 500) stateDo(t & ~statesHeld); statesHeld = t; fastOff(); }	// (a key held since before the start is heard of a little later)
 }
 
 // Checks only (hidden runs): MS6_HITS=from[,x,until[,first]] prints what can be hit and where each player shot starts and ends (320-wide
@@ -729,6 +846,38 @@ static void objLog(unsigned char *ram) {
 		if (r != in[k] && p >> 24 == 0x8c) { in[k] = r; printf("O %u st %u P%d %s fn %06X x %d y %d\n", frameNo, st, k + 1, r ? "IN" : "OUT", fn & 0xffffff, ((int)rd(p + 20) >> 16) - cx, ((int)rd(p + 24) >> 16) - cy); }
 	}
 }
+// Checks only (hidden runs): MS6_LIFE=from: every thing with 40 hit points or more: a line whenever it is new, loses some, takes another step at the end, or goes
+static void lifeTest(const unsigned char *ram) {
+	static slugboss::Look shown; if (shown.fight != bossNow.fight || shown.full != bossNow.full) printf("BAR %u %s %d of %d\n", frameNo, bossNow.fight ? "on" : "off", bossNow.health, bossNow.full); shown = bossNow;
+	auto rd = [&](unsigned a) { unsigned v; memcpy(&v, ram + (a & 0xffffff), 4); return v; };
+	struct Was { unsigned name; short life; }; static std::map<unsigned, Was> was; if (frameNo < (unsigned)atoi(getenv("MS6_LIFE"))) return;
+	for (unsigned o = 0x8c3bc9e8; o < 0x8c3d3a00; o += 0xb4) {
+		const unsigned name = rd(o); const short life = (short)rd(o + 140); const auto w = was.find(o); const bool known = w != was.end() && w->second.name == name;
+		if (name >> 24 != 0x8c || (!known && life < 40)) { if (w != was.end()) { printf("LIFE %u %06X gone at %d\n", frameNo, o & 0xffffff, w->second.life); was.erase(w); } continue; }
+		if (known && w->second.life == life) continue;
+		printf("LIFE %u st %u %06X %.20s step %06X life %d flags %02X parent %06X cam %d\n", frameNo, rd(0x3FB920) >> 16, o & 0xffffff, (const char *)ram + (name & 0xffffff), rd(o + 8) & 0xffffff, life, ram[(o & 0xffffff) + 37], rd(o + 4) & 0xffffff, (int)rd(0x3F56B0) >> 16);
+		was[o] = {name, life};
+	}
+}
+// Checks only (hidden runs): MS6_ITEM=from: once an item lies in the strip Full width adds, the player is put on it; printed: the item, the score before and after
+static void itemTest(unsigned char *ram) {
+	auto rd = [&](unsigned a) { unsigned v; memcpy(&v, ram + (a & 0xffffff), 4); return v; };
+	static const unsigned from = atoi(getenv("MS6_ITEM")); static unsigned it, step, since; if (frameNo < from) return;
+	const unsigned p = rd(0x3BCE20 + 136); const int cx = (int)rd(0x3F56B0) >> 16; if (p >> 24 != 0x8c) return;
+	auto place = [&](unsigned q) { return ((int)rd(q + 20) >> 16) - cx; };
+	if (it) {
+		const bool gone = rd(it) >> 24 != 0x8c || strncmp((char *)ram + (rd(it) & 0xffffff), "Item_Task", 9) || rd(it + 8) != step;
+		if (gone || frameNo - since > 120) { printf("ITEM %u %s after %u, player x %d, score %08X\n", frameNo, gone ? "taken or gone" : "still there", frameNo - since, place(p), rd(0x3869be)); it = 0; since = frameNo; }
+		return;
+	}
+	if (frameNo - since < 60) return;
+	for (unsigned o = 0x8c3bc9e8; o < 0x8c3d3a00; o += 0xb4) {
+		const unsigned name = rd(o), q = rd(o + 136); if (name >> 24 != 0x8c || q >> 24 != 0x8c || strncmp((char *)ram + (name & 0xffffff), "Item_Task", 9)) continue;
+		const int x = place(q); if (!(x > -40 && x < -8) && !(x > 328 && x < 360)) continue;
+		it = o; step = rd(o + 8); since = frameNo; printf("ITEM %u at x %d y %d step %06X, player x %d, score %08X\n", frameNo, x, (int)rd(q + 24) >> 16, step & 0xffffff, place(p), rd(0x3869be));
+		for (unsigned k : {0u, 4u, 20u, 24u}) { const unsigned v = rd(q + 20 + k % 20); memcpy(ram + (p & 0xffffff) + k, &v, 4); } return;
+	}
+}
 // Checks only (hidden runs): MS6_RIDE=from: player 1 is put above a Slug's own "IN" sign, rides to the left edge, fires, gets out, gets in again, then the same at the right
 static void rideTest(unsigned char *ram) {
 	auto rd = [&](unsigned a) { unsigned v; memcpy(&v, ram + (a & 0xffffff), 4); return v; };
@@ -751,6 +900,9 @@ static void rideTest(unsigned char *ram) {
 		}
 		if (!n && t % 480 > 60) b |= 1u << B_RIGHT; if (!n && t % 12 < 5) b |= 1u << B_B; if (!n && t % 900 > 700) b |= 1u << B_UP; if (!n && t % 90 < 14) b |= 1u << B_A;	// none on the screen: on to the right
 		return;
+	}
+	if (const char *f = getenv("MS6_RIDEFIRE")) {	// (only the gun: held, or tapped every so many pictures)
+		const unsigned beat = atoi(f); if (t == 120 || t == 420) say("gun"); if (t >= 120 && t < 420 && (!beat || (t - 120) % beat < 2)) b |= 1u << B_B; return;
 	}
 	const int dir = leg / 2 % 2 ? B_LEFT : B_RIGHT;	// (getting out and standing count one leg each) right first, then left, and so on
 	if (t < 420) b |= 1u << dir;
@@ -822,22 +974,54 @@ static void shot(unsigned from, int w, int h, const std::string &path, bool flip
 }
 // The picture, centred, at 4:3 (or the core's wide aspect), black around it
 struct Words { std::string t; int x, y, s; }; static std::vector<Words> words;	// (for a window the shaders draw: into a layer of its size)
+static int across = 1;	// (columns of the window for one of a 4:3 picture: more than one on a CRT)
 static std::vector<uint32_t> *onto; static int ontoW, ontoH;
 static void text(const std::string &t, int x, int y, int s) {	// small capitals out of filled boxes, over the picture (window pixels, y up)
-	static const unsigned short L[] = {31599, 11415, 29671, 29647, 23497, 31183, 31215, 29257, 31727, 31695, /* 0-9, then A-Z and the apostrophe, 3 x 5 */
-			11245, 27566, 14627, 27502, 31207, 31204, 14699, 23533, 29847, 4714, 23469, 18727, 24557, 27501, 11114, 27556, 11121, 27565, 14478, 29842, 23407, 23402, 23549, 23213, 23186, 29351, 9216};
+	static const unsigned short L[] = {31599, 11415, 29671, 29647, 23497, 31183, 31215, 29257, 31727, 31695, /* 0-9, then A-Z, the apostrophe and the full stop, 3 x 5 */
+			11245, 27566, 14627, 27502, 31207, 31204, 14699, 23533, 29847, 4714, 23469, 18727, 24557, 27501, 11114, 27556, 11121, 27565, 14478, 29842, 23407, 23402, 23549, 23213, 23186, 29351, 9216, 2};
 	const auto box = [](int x, int y, int w, int h, uint32_t c) {
 		if (onto) { for (int j = std::max(0, y); j < y + h && j < ontoH; j++) for (int i = std::max(0, x); i < x + w && i < ontoW; i++) (*onto)[(size_t)(ontoH - 1 - j) * ontoW + i] = c; return; }
-		p_glClearColor((c & 255) / 255.f, (c >> 8 & 255) / 255.f, (c >> 16 & 255) / 255.f, 1); p_glScissor(x, y, w, h); p_glClear(GL_COLOR_BUFFER_BIT);
+		p_glClearColor((c & 255) / 255.f, (c >> 8 & 255) / 255.f, (c >> 16 & 255) / 255.f, 1); p_glScissor(x * across, y, w * across, h); p_glClear(GL_COLOR_BUFFER_BIT);
 	};
 	if (!onto) p_glEnable(GL_SCISSOR_TEST);
 	box(x - 2 * s, y - 2 * s, ((int)t.size() * 4 + 3) * s, 9 * s, 0xff000000u);
 	for (size_t i = 0; i < t.size(); i++) {
-		const int c = t[i] >= '0' && t[i] <= '9' ? t[i] - '0' : t[i] >= 'A' && t[i] <= 'Z' ? t[i] - 'A' + 10 : t[i] == '\'' ? 36 : -1;
+		const int c = t[i] >= '0' && t[i] <= '9' ? t[i] - '0' : t[i] >= 'A' && t[i] <= 'Z' ? t[i] - 'A' + 10 : t[i] == '\'' ? 36 : t[i] == '.' ? 37 : -1;
 		for (int b = 0; c >= 0 && b < 15; b++) if (L[c] >> (14 - b) & 1) box(x + ((int)i * 4 + b % 3) * s, y + (4 - b / 3) * s, s, s, 0xff33bfffu);
 	}
 	if (!onto) { p_glDisable(GL_SCISSOR_TEST); p_glClearColor(0, 0, 0, 1); }
 }
+#ifdef SLUG_PHONE
+// An app has one window: the old one goes first. Meanwhile, and as long as Vulkan has the window (HDR), the game's OpenGL stays where it is, without
+// one: it draws into pictures of its own anyway.
+static SDL_Window *remakeWindow(bool plain) {
+	static SDL_GLContext c; static EGLDisplay d; static EGLSurface none = EGL_NO_SURFACE; static bool had;
+	if (SDL_GLContext now = SDL_GL_GetCurrentContext()) c = now;
+	if (!had) {
+		had = true; d = eglGetCurrentDisplay();
+		SDL_GL_LoadLibrary(nullptr);	// (held: without a window SDL would end OpenGL, and the game's with it)
+		EGLint id = 0, kinds = 0, n = 0; EGLConfig like = nullptr;
+		eglQueryContext(d, (EGLContext)c, EGL_CONFIG_ID, &id);
+		const EGLint same[] = {EGL_CONFIG_ID, id, EGL_NONE}, small[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
+		if (eglChooseConfig(d, same, &like, 1, &n) && n && eglGetConfigAttrib(d, like, EGL_SURFACE_TYPE, &kinds) && kinds & EGL_PBUFFER_BIT) none = eglCreatePbufferSurface(d, like, small);
+	}
+	const std::string title = SDL_GetWindowTitle(window); const SDL_WindowFlags f = SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN;
+	const auto make = [&](bool gl) {
+		const SDL_PropertiesID p = SDL_CreateProperties();
+		SDL_SetStringProperty(p, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title.c_str());
+		SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, 1280); SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, 720);
+		SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, (Sint64)(f | SDL_WINDOW_RESIZABLE | FINE | (gl ? SDL_WINDOW_OPENGL : 0)));
+		SDL_SetBooleanProperty(p, SDL_PROP_WINDOW_CREATE_EXTERNAL_GRAPHICS_CONTEXT_BOOLEAN, !gl);	// (else SDL takes the game's OpenGL away whenever the app is left)
+		window = SDL_CreateWindowWithProperties(p); SDL_DestroyProperties(p);
+		if (!window) fail(std::string("Window: ") + SDL_GetError());
+	};
+	SDL_DestroyWindow(window);
+	if (!eglMakeCurrent(d, none, none, (EGLContext)c)) { fprintf(stderr, "OpenGL can't be without a window here: %x\n", eglGetError()); plain = false; }	// (HDR says then that it couldn't be had)
+	make(!plain);
+	if (!plain && !SDL_GL_MakeCurrent(window, c)) fail(std::string("OpenGL: ") + SDL_GetError());
+	return window;
+}
+#else
 // Another window where this one is. plain: nothing has drawn to it, for HDR; the game's OpenGL then lives in a small hidden one
 static SDL_Window *remakeWindow(bool plain) {
 	static SDL_Window *aside; SDL_GLContext c = SDL_GL_GetCurrentContext();
@@ -852,6 +1036,7 @@ static SDL_Window *remakeWindow(bool plain) {
 	SDL_SyncWindow(window);
 	return window;
 }
+#endif
 // Controller rumble: only what Metal Slug XX has, with its values (msxx/rumble.md): one for every shot of the weapon in hand, one when the player dies. Both motors
 // the same, strongest at once, weaker by the same step every sixtieth of a second, off after its time; a new one takes the place of the old. Weapon numbers 0 to 19 are
 // the same in 6 and XX. Nothing in Slugs, demos, menus and pauses. The game's memory is only read.
@@ -978,6 +1163,7 @@ static void boardTest(unsigned char *ram) {
 }
 // The picture's place in the window, from the top
 static SDL_FRect placeOf(bool wide, int ww, int wh) {
+	if (onCrt()) { int x, y, w, h; slug_crt_place(ww, wh, 480, &x, &y, &w, &h); return {(float)x, (float)y, (float)w, (float)h}; }
 	const double aspect = wide ? (double)lastW / lastH : 4.0 / 3.0;
 	int w = ww, h = (int)(ww / aspect + 0.5);
 	if (h > wh) { h = wh; w = (int)(wh * aspect + 0.5); }
@@ -1036,7 +1222,11 @@ static unsigned look() {
 	if (!program) {
 		L(glCreateShader); L(glShaderSource); L(glCompileShader); L(glCreateProgram); L(glAttachShader); L(glLinkProgram); L(glUseProgram); L(glActiveTexture); L(glDrawArrays); L(glViewport);
 		L(glGetBooleanv); L(glGenVertexArrays); L(glBindVertexArray); L(glTexParameteri); L(glBindSampler); L(glGetFramebufferAttachmentParameteriv);
+#ifdef SLUG_PHONE	// (ES has no int * float)
+		static const char *const V = GLSL "\nvoid main() { gl_Position = vec4(float(gl_VertexID & 1) * 2.0 - 1.0, 1.0 - float(gl_VertexID >> 1) * 2.0, 0.0, 1.0); }";
+#else
 		static const char *const V = GLSL "\nvoid main() { gl_Position = vec4((gl_VertexID & 1) * 2.0 - 1.0, 1.0 - (gl_VertexID >> 1) * 2.0, 0.0, 1.0); }";
+#endif
 		static const char *const F = GLSL "\nout vec4 c; uniform sampler2D t; void main() { vec3 p = texelFetch(t, ivec2(gl_FragCoord.xy), 0).rgb * (255.0 / 192.0); c = vec4(p - 0.25 * max(max(p.r, max(p.g, p.b)) - 1.0, 0.0), 1.0); }";
 		program = p_glCreateProgram();
 		for (auto &s : {std::pair(0x8B31u, V), std::pair(0x8B30u, F)}) { const unsigned o = p_glCreateShader(s.first); p_glShaderSource(o, 1, &s.second, nullptr); p_glCompileShader(o); p_glAttachShader(program, o); }
@@ -1087,7 +1277,7 @@ static void drawInto(unsigned to, int ww, int wh, unsigned from, float w, float 
 // The game's picture into the window, or 1/k of it turned over (the menu counts from the top) into to
 static void drawPicture(bool wide, int ww, int wh, unsigned to = 0, int tw = 0, int th = 0) {
 	const SDL_FRect at = placeOf(wide, ww, wh); int w = (int)at.w, h = (int)at.h, x = (int)at.x, y = wh - (int)at.y - h;
-	const bool nearest = set6(S_INTEGER) && w % (int)lastW == 0; bool up = hw.bottom_left_origin; GLint from; L(glGetFramebufferAttachmentParameteriv);
+	const bool nearest = (set6(S_INTEGER) || onCrt()) && w % (int)lastW == 0; bool up = hw.bottom_left_origin; GLint from; L(glGetFramebufferAttachmentParameteriv);
 	p_glBindFramebuffer(0x8CA8, look()); p_glGetFramebufferAttachmentParameteriv(0x8CA8, 0x8CE0, 0x8CD1, &from);
 	if (to) x = x * tw / ww, w = w * tw / ww, y = (int)at.y * th / wh, h = h * th / wh, ww = tw, wh = th, up = !up;
 	drawInto(to, ww, wh, from, (float)lastW, (float)lastH, 2048, 2048, up, x, y, w, h, nearest);
@@ -1105,13 +1295,15 @@ static void layInto(std::vector<uint32_t> &to, int ww, int wh, const std::vector
 static double playedFor;	// (game time run so far)
 constexpr int kGameFrames = 4;	// (60ths from the reading of a press to the end of the picture that first shows it: measured, run/probe1.sh)
 static void readouts(bool wide, int ww, int wh) {
-	over6begin(ww, wh, set6(S_OPACITY)); drawBoxes(placeOf(wide, ww, wh), (int)lastW, (int)lastH, ww, wh);
+	over6begin(ww / across, wh, set6(S_OPACITY)); drawBoxes(placeOf(wide, ww, wh), (int)lastW, (int)lastH, ww, wh);
 	if (set6(S_FPS)) {
 		static Uint64 since = SDL_GetTicksNS(); static int n; static double fps, from = playedFor, speed = 1; const Uint64 t = SDL_GetTicksNS();
 		if (n++, t - since >= 500000000) { const double s = (t - since) / 1e9; fps = n / s; speed = (playedFor - from) / s; since = t; n = 0; from = playedFor; }
 		char b[48]; if (set6(S_FPS) == 2) snprintf(b, sizeof b, "%.0f FPS  SPEED %d%%", fps, speed > 0.98 && speed < 1.02 ? 100 : (int)(speed * 100 + 0.5)); else snprintf(b, sizeof b, "%.0f FPS", fps);
 		over6text(0.985f, 0.015f, 1, b);
 	}
+	slugboss::DrawBar(bossNow, over6mark, [](float x, float y, const char *words) { over6text(x, y, 0, words); });
+	if (const std::string clock = slugattack::Clock(); !clock.empty()) over6text(0.985f, slugtimer::kPlace, 1, clock, slugattack::ClockColor());
 	if (cap_recording()) { const int t = cap_seconds(); char b[24]; snprintf(b, sizeof b, "REC %d:%02d", t / 60, t % 60); over6text(0.985f, 0.09f, 1, b, 0xff4040ffu); }
 	runs::sign();
 	if (set6(S_LAGREAD) && !(runs::playing() && runs::hint < 300)) {
@@ -1132,24 +1324,63 @@ static int waiting() {	// how far, in percent, while the game is driven to its t
 	const int all = !driving ? 71 : (toTitle ? 393 : 515) + (firstStart ? 68 : 0);	// (pictures it takes)
 	return std::min(99, (int)(frameNo - (driving ? driveFrom : 0)) * 100 / all);
 }
+// CRT output (shared/slug_crt.h): the window fills a screen that has the board's 480 lines and 59.8266 pictures a second. crtRate is what that screen
+// really does, measured; the pictures follow it only if that is near the board's (another screen would make the game faster or slower)
+constexpr double kCrtRate = 59.8266;
+static double crtRate; static bool byCrt() { return crtRate > 58 && crtRate < 62; }
+GLF(void, glFinish, void)
+// macOS shows nothing new if another frame buffer than the window's is bound at that moment (the menu stayed invisible): so bind it, and put back what was
+static void showWindow() {
+#ifdef __APPLE__
+	L(glGetIntegerv); GLint was; p_glGetIntegerv(0x8CA6, &was); p_glBindFramebuffer(0x8CA9, 0); SDL_GL_SwapWindow(window); p_glBindFramebuffer(0x8CA9, was);
+#else
+	SDL_GL_SwapWindow(window);
+#endif
+}
+static void swapWindow() {
+	showWindow(); if (!crtRate) return;
+	L(glFinish); p_glFinish();	// (back when the picture is on the screen, not when it is in the driver's hands)
+	if (static const double fake = hidden && getenv("MS6_SCREEN") ? atof(getenv("MS6_SCREEN")) : 0; fake) {	// checks: a screen of so many pictures a second
+		static double from = SDL_GetTicksNS() / 1e9; const double t = SDL_GetTicksNS() / 1e9 - from; SDL_DelayPrecise((Uint64)((std::floor(t * fake + 1) / fake - t) * 1e9));
+	}
+}
+static void crtMeasure() {
+	if (!onCrt()) return;
+	SDL_GL_SetSwapInterval(1); crtRate = 1; std::vector<double> each; Uint64 last = 0;
+	for (int i = -5; i < 40; i++) { p_glClearColor(0, 0, 0, 1); p_glClear(GL_COLOR_BUFFER_BIT); swapWindow(); const Uint64 t = SDL_GetTicksNS(); if (i >= 0) each.push_back((t - last) / 1e9); last = t; }
+	std::sort(each.begin(), each.end()); double sum = 0; for (int i = 10; i < 30; i++) sum += each[i];	// (the middle half: a busy computer misses some)
+	crtRate = std::max(1.0, 20 / std::max(1e-6, sum)); if (hidden && !getenv("MS6_SCREEN")) crtRate = 1;
+	fprintf(stderr, "CRT: %.3f pictures a second measured, the game has %.4f: %s\n", crtRate, kCrtRate, byCrt() ? "it follows the screen" : "it keeps its own time");
+}
+// The player went to another window: the desktop gets its own mode back, and the game waits in the task bar. false: no CRT any more
+static bool crtAway() {
+	SDL_MinimizeWindow(window); slug_crt_away(); const Uint64 since = SDL_GetTicks();
+	do SDL_Delay(30), SDL_PumpEvents(); while (!SDL_HasEvent(SDL_EVENT_QUIT) && !(hidden ? SDL_GetTicks() > since + 1000 : SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS));
+	focused = true; if (SDL_HasEvent(SDL_EVENT_QUIT)) return true;
+	if (!slug_crt_back()) return false;
+	if (!hidden) SDL_RestoreWindow(window), SDL_SetWindowFullscreen(window, true), SDL_SyncWindow(window);
+	crtMeasure(); return true;
+}
 // V-Sync: not while going as fast as it can, and not on a screen slower than the game, which would slow the game down
 static bool mayWait = true;
 static void followVsync(bool quick) {
 	static bool was, enough; static SDL_Window *in; static unsigned look;
-	if (look++ % 60 == 0) { const SDL_DisplayMode *m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window)); enough = !m || m->refresh_rate <= 0 || m->refresh_rate >= 59; }
+	if (crtRate) enough = crtRate > 58; else if (look++ % 60 == 0) { const SDL_DisplayMode *m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window)); enough = !m || m->refresh_rate <= 0 || m->refresh_rate >= 59; }
 	const bool on = mayWait && set6(S_VSYNC) && enough && !quick, shaded = shade6on();
 	shade6vsync(on);
 	if (shaded) in = nullptr; else if (in != window || was != on) SDL_GL_SetSwapInterval(on), was = on, in = window;
 }
 static void present(bool wide, const std::string &windowShot) {
+	PHONE(if (!focused) return;)	// (Android may have taken the picture's surface away)
 	int ww, wh; SDL_GetWindowSizeInPixels(window, &ww, &wh);
+	if (onCrt()) across = std::max(1, ww * 3 / (wh * 4));
 	const bool shaded = shade6on(); static std::vector<uint32_t> layer; static std::string laid; std::string now;
 	if (!shaded) drawPicture(wide, ww, wh);
 	const auto text = [&](const std::string &t, int x, int y, int s) { if (shaded) words.push_back({t, x, y, s}), now += t + "/"; else ::text(t, x, y, s); };
 	words.clear();
 	if (std::string run = slugattack::Readout(); !run.empty()) { std::string t; for (char c : run) if (c != ',') t += c; text(t, 8, 8, std::max(1, wh / 360)); }
 	const int wait = waiting(); static bool waits; int ow = ww, oh = wh; bool oc; static unsigned drawn; const std::vector<uint32_t> *over;
-	if (wait >= 0) over = &wait6pixels(ww, wh, wait, firstStart, oc); else readouts(wide, ww, wh), over = over6pixels(ow, oh, oc);
+	if (wait >= 0) over = &wait6pixels(ow = ww / across, wh, wait, firstStart, oc); else readouts(wide, ww, wh), over = over6pixels(ow, oh, oc);
 	if (waits != (wait >= 0)) waits = !waits, oc = true;
 	if (oc) drawn++; if (over) now += "over" + std::to_string(drawn);
 	if (wait < 0 && SDL_GetTicks() < sayUntil) text(say, 12, 12, 3);
@@ -1169,7 +1400,7 @@ static void present(bool wide, const std::string &windowShot) {
 	if (over) layOver(*over, ow, oh, oc, ww, wh);
 	if (const std::string p = shade6problem(); !p.empty()) tell("NO SHADER");
 	if (!windowShot.empty()) shot(0, ww, wh, windowShot, true);
-	SDL_GL_SwapWindow(window);
+	swapWindow();
 }
 
 static void fly(unsigned char *ram) {
@@ -1212,13 +1443,15 @@ static void judge() {
 static int menuLoop(bool wide, const std::string &settings, const std::string &shotTo, const std::string &keys) {
 	static unsigned tex, mfbo; if (!tex) { p_glGenTextures(1, &tex); p_glGenFramebuffers(1, &mfbo); }
 	const bool box = slugattack::Over(); static const bool nothing[SDL_SCANCODE_COUNT] = {};
-	int result = M_NONE; unsigned tick = 0; menu6run(slugattack::On()); if (!box) menu6open(slot); menu6pad(!pads.empty()); if (!hidden) SDL_ShowCursor();
+	int result = M_NONE; unsigned tick = 0; menu6run(slugattack::On()); if (!box) menu6open(slot); if (!box && slug_crt_asks()) slug_crt_ask(); menu6pad(!pads.empty()); if (!hidden) SDL_ShowCursor();
+	PHONE(phone6::Menu told(!box);)	// (the score attack's box is answered with the touch controls)
 	const int shape = set6(S_SHAPE), area = set6(S_AREA), lang = set6(S_LANG); size_t key = 0; bool asking = false; int full = set6(S_FULL);
 	while (result == M_NONE) {
 		int ww, wh; SDL_GetWindowSizeInPixels(window, &ww, &wh);
-		const bool shaded = shade6on(); const int k = shaded ? 1 : std::max(1, wh / 540), w = std::max(64, ww / k), h = std::max(64, wh / k);
+		const bool shaded = shade6on(); const int k = shaded ? 1 : std::max(1, wh / 540), w = std::max(64, ww / k / across), h = std::max(64, wh / k);
 		SDL_Event e; if (padTest) padStep(true); bool panel = buttons6open();	// (what closes the panel is no press in the menu)
 		while (result == M_NONE && SDL_PollEvent(&e)) {
+			PHONE(if (phone6::Finger(e, w, h, buttons6open(), result, SDL_GetWindowPixelDensity(window) / k)) { if (result != M_NONE || !buttons6open()) continue; })
 			const bool both = pair(e);
 			if (both && !buttons6open() && !asking && !box) { result = M_CLOSED; break; }
 			if (e.type == SDL_EVENT_QUIT) result = M_QUIT;
@@ -1226,20 +1459,21 @@ static int menuLoop(bool wide, const std::string &settings, const std::string &s
 				if (const char *said = buttons6event(e, w, h, SDL_GetWindowPixelDensity(window) / k)) menu6note(said, false), panel = true, pairDone = pairKept = true;
 			}
 			else if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && (e.key.scancode == SDL_SCANCODE_ESCAPE || e.key.scancode == SDL_SCANCODE_F1)) { if (!asking) result = M_CLOSED; }
-			else if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F11) set6put(S_FULL, !set6(S_FULL));
+			else if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F11) { if (!onCrt()) set6put(S_FULL, !set6(S_FULL)); }
 			else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE) { if (!asking) result = M_CLOSED; }
 			else if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) focused = false;
-			else if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED) focused = true;
+			else if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED) focused = true, buttons6again();
 			else if (e.type == SDL_EVENT_GAMEPAD_ADDED) { if (SDL_Gamepad *g = SDL_OpenGamepad(e.gdevice.which)) pads.push_back(g); }
 			else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) { for (size_t i = 0; i < pads.size(); i++) if (SDL_GetGamepadID(pads[i]) == e.gdevice.which) { SDL_CloseGamepad(pads[i]); pads.erase(pads.begin() + i); break; } }
 			else if (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_WHEEL) {
 				float mx, my; SDL_GetMouseState(&mx, &my); const float d = SDL_GetWindowPixelDensity(window) / k;
 				const int what = e.type == SDL_EVENT_MOUSE_MOTION ? 0 : e.type == SDL_EVENT_MOUSE_WHEEL ? (e.wheel.y > 0 ? 3 : 4) : e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_RIGHT ? 2 : -1;
-				if (what >= 0) result = menu6mouse(what, mx * d, my * d);
+				if (what >= 0) result = menu6mouse(what, mx * d / across, my * d);
 			}
 			if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) menu6pad(false);
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) menu6pad(true);
 		}
+		PHONE(if (!focused && result == M_NONE) { SDL_Delay(20); continue; })
 		unsigned b = 0;	// up 1, down 2, left 4, right 8, choose 16, back 32, tab before 64, after 128, default 256
 		if (!hidden) {
 			const bool *ks = SDL_GetKeyboardState(nullptr);
@@ -1256,13 +1490,17 @@ static int menuLoop(bool wide, const std::string &settings, const std::string &s
 		} else if (tick && tick % 2 == 0 && key < keys.size()) {	// checks: up down left right, o choose, b back, q and e the tabs
 			static const char N[] = "udlrobqe"; const char *at = strchr(N, keys[key++]); if (at && *at) b = 1u << (at - N);
 		}
+		if (result == M_NONE && onCrt() && !focused && !hidden && !crtAway()) result = 100;
 		if (box) {	// (Score attack's box: only its own two answers and closing the window)
 			unsigned hit = 0; unsigned in[2]; buttons6now(pads, hidden ? nothing : SDL_GetKeyboardState(nullptr), in); hit = (in[0] & 15) | (in[0] & (48 | 512) ? 16 : 0);
 			if (result != M_QUIT) result = M_NONE;
-			const auto a = slugattack::Buttons((b & 31) | hit); if (result == M_NONE && a != slugattack::kNothing) result = a == slugattack::kAgain ? M_ATTACK : M_RESET;
+			const auto a = slugattack::Buttons((b & 31) | hit); if (result == M_NONE && a != slugattack::kNothing) result = a != slugattack::kAgain ? M_RESET : slugattack::Rush() ? M_BOSSRUSH + slugattack::Only() : slugattack::Timed() ? M_SPEEDRUN : M_ATTACK;
 		}
 		else if (result == M_NONE) result = panel || buttons6open() ? menu6rest(b) : menu6held(b);
-		if (result == M_BUTTONS) { unsigned none[2]; buttons6now(pads, SDL_GetKeyboardState(nullptr), none); buttons6setup(); result = M_NONE; }
+		if (result == M_BUTTONS) { unsigned none[2]; buttons6now(pads, SDL_GetKeyboardState(nullptr), none); buttons6setup(!set6(S_COINS)); result = M_NONE; }
+		if (static int coins = set6(S_COINS); coins != set6(S_COINS)) {	// (Free play switched off: the coins need a button)
+			coins = set6(S_COINS); unsigned none[2]; buttons6now(pads, SDL_GetKeyboardState(nullptr), none); if (coins && result == M_NONE && !buttons6open() && buttons6nocoin()) buttons6setup(false, true);
+		}
 		if (result == M_VIDEO) cap_video(), result = M_CLOSED;
 		if (result == M_LAST) cap_last(), result = M_CLOSED;
 		if (result == M_RUN || result == M_PLAY) runs::wanted = result == M_RUN ? runs::kRecords : runs::kPlays, result = M_CLOSED;
@@ -1274,6 +1512,7 @@ static int menuLoop(bool wide, const std::string &settings, const std::string &s
 			slot = menu6slot(); const char *why = loadState(slot);
 			if (why) { menu6note(!strcmp(why, "EMPTY SLOT") ? "There's no save in this slot." : "This save couldn't be loaded.", false); result = M_NONE; } else result = M_CLOSED;
 		}
+		if (result == M_NONE && slug_crt_restart(1)) result = 100;
 		const int said = menu6answer(); const bool moved = set6(S_SHAPE) != shape || set6(S_AREA) != area;
 		if (said == 2) { set6put(S_SHAPE, shape); set6put(S_AREA, area); set6put(S_LANG, lang); asking = false; }
 		else if (said == 1) result = set6(S_LANG) != lang ? M_LANG : M_CLOSED;
@@ -1306,9 +1545,10 @@ static int menuLoop(bool wide, const std::string &settings, const std::string &s
 		p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4); p_glTexImage2D(GL_TEXTURE_2D, 0, 0x8058, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
 		drawInto(0, ww, wh, tex, (float)w, (float)h, (float)w, (float)h, false, 0, 0, ww, wh, true);
 		if (box && hidden && tick == 40 && !shotTo.empty()) shot(0, ww, wh, shotTo, true);
-		if (hidden && !padTest && key >= keys.size() && tick > 2 * keys.size() + 4) { if (!shotTo.empty()) shot(0, ww, wh, shotTo, true); if (result == M_NONE) result = M_CLOSED; }
-		SDL_GL_SwapWindow(window);
-		if (!hidden) SDL_Delay(14);
+		static const bool crtThere = getenv("SLUG_CRT_NOW") != nullptr;	// (checks: its question stays until it is answered)
+		if (hidden && !padTest && key >= keys.size() && tick > 2 * keys.size() + 4 && !(crtThere && menu6asks() && tick != 2 * keys.size() + 5)) { if (!shotTo.empty() && (!crtThere || tick == 2 * keys.size() + 5)) shot(0, ww, wh, shotTo, true); if (result == M_NONE && !(crtThere && menu6asks())) result = M_CLOSED; }
+		swapWindow();
+		if (!hidden || (crtThere && menu6asks())) SDL_Delay(14);
 		tick++;
 	}
 	p_glBindFramebuffer(0x8D40, fbo);
@@ -1339,7 +1579,38 @@ static Slot6 slotInfo(int n) {
 	static const char *const M[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
 	char b[32]; snprintf(b, sizeof b, "%s %d %02d:%02d", M[(t.wMonth + 11) % 12], t.wDay, t.wHour, t.wMinute); return {true, b};
 }
+// The Debug page (slug_debug.h): the makers' own switches, the word at 386938, and the byte that lets their menu open. With every row off nothing is written, but once what an
+// earlier step, or a save, had on.
+struct Makers6 { unsigned char *ram; uint32_t featureWords[slugdebug::kOpened + 1]; };
+static Makers6 makers6; static slugdebug::Opener opener6;
+static bool inMission6(const unsigned char *ram) { return ram[0x333f90] == 3; }
+static void debug6(unsigned char *ram) {
+	constexpr unsigned kWord = 0x386938, kInfo = 0x1, kGround = 0x18, kKill = 0x100;
+	makers6.ram = ram; const slugdebug::Facts &f = *slugdebug::FactsOf('6'); uint32_t &written = makers6.featureWords[slugdebug::kWritten], word; memcpy(&word, ram + kWord, 4);
+	static unsigned was, last; static bool menu, inside; static unsigned char lastMay;
+	if (!inside && (word != last || ram[f.mayOpen] != lastMay)) was = kInfo | kGround | kKill, menu = true;	// (a save loaded, or the game rewound: what it had on)
+	unsigned want = 0; bool open = false;
+	if (runs::doing == runs::kNone) want = (tool(S_DEBUGINFO) ? kInfo : 0) | (tool(S_DEBUGGROUND) ? kGround : 0) | (tool(S_DEBUGKILL) ? kKill : 0), open = tool(S_DEBUGMENU);
+	if (open && ram[f.open]) makers6.featureWords[slugdebug::kOpened] = 1;
+	if (menu && ram[f.paused] && ram[f.mayOpen]) open = true;	// (nobody is left in the makers' pause, which only its own menu ends)
+	const unsigned off = menu && !open ? ~0u : was & ~want, next = (word & ~off) | want;	// (with the makers' menu go the switches set in it)
+	if (next != word) memcpy(ram + kWord, &next, 4);
+	if (open || menu) ram[f.mayOpen] = open;
+	static int wipe; if (next & kInfo) wipe = 0; else if (word & kInfo) wipe = 8;	// (the info's text stays in the text layer: cleared, as in the others; a step under way may still draw it)
+	if (wipe && inMission6(ram)) { wipe--; slugdebug::Wipe(f, (uint16_t *)(ram + 0x405248), slugdebug::kWipeInfo); const uint32_t fresh = 1; memcpy(ram + 0x405c48, &fresh, 4); }
+	was = want; menu = open; last = next; lastMay = ram[f.mayOpen]; inside = ram[f.open]; written = open ? written | slugdebug::kMenu : 0;
+}
+#ifdef SLUG_PHONE
+// The place the player leaves when Android takes the app away (it may never come back) or he quits: the next start offers it
+static void keepPlace(bool atEnd = false) {
+	static bool played; const unsigned char *ram = coreDll && started && !driving ? ramNow() : nullptr; if (!ram || slugattack::On() || runs::playing()) return;
+	if (ram[0x333f90] == 3 && ram[0x3d3b10] == 1) played = true, saveState(0);
+	else if (played && atEnd) DeleteFileA(slotFile(0).c_str());	// (that game is over)
+}
+static bool SDLCALL phoneAway(void *, SDL_Event *e) { if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) keepPlace(); return true; }	// (called while events are read, between two pictures)
+#endif
 int main(int argc, char **argv) {
+	PHONE(phone6::Start();)
 	SetProcessDPIAware(); slot6info = slotInfo; run6labels = runs::labels;
 	std::string roms, save, wavPath, windowShot, script;
 	std::string area = "full", settingsFile;
@@ -1386,7 +1657,7 @@ int main(int argc, char **argv) {
 #ifdef __APPLE__
 	const std::string exeDir = programFolder();
 #else
-	const std::string exeDir = slashes(SDL_GetBasePath() ? SDL_GetBasePath() : "./");
+	const std::string exeDir = PHONE_OR("", slashes(SDL_GetBasePath() ? SDL_GetBasePath() : "./"));
 #endif
 	if (roms.empty()) roms = exeDir + "roms";
 	roms = slashes(roms);
@@ -1396,7 +1667,8 @@ int main(int argc, char **argv) {
 	if (save.empty()) save = exeDir + "save";
 	save = slashes(save);
 	if (settingsFile.empty() && !hidden) settingsFile = save + "/settings.ini";	// (the menu's own, when no launcher gives one; not there: all as it always was)
-	if (!settingsFile.empty()) set6read(settingsFile), buttons6read(settingsFile);
+	if (!settingsFile.empty()) set6read(settingsFile), buttons6read(settingsFile), music6::Folder(settingsFile);
+	if (onCrt()) { wide = false; for (const auto &i : {std::pair(S_SHAPE, 2), std::pair(S_AREA, 1), std::pair(S_STRETCH, 0), std::pair(S_INTEGER, 0), std::pair(S_FPS60, 0), std::pair(S_FULL, 1), std::pair(S_VSYNC, 1)}) set6hold(i.first, i.second); }	// (the player's own stay in the file)
 	if (wide) { set6put(S_SHAPE, ten ? 1 : 0); set6put(S_AREA, area == "full" ? 0 : 1); }	// (said on the command line)
 	else if (set6given(S_SHAPE)) { wide = set6(S_SHAPE) != 2; if (set6given(S_AREA)) area = set6(S_AREA) ? "original" : "full"; }
 	if (fullscreen) set6put(S_FULL, 1); else fullscreen = set6(S_FULL);
@@ -1422,16 +1694,22 @@ int main(int argc, char **argv) {
 	SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
 	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 	if (const char *v = getenv("MS6_SAMPLES")) SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1), SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, atoi(v));	// checks
-#ifdef __APPLE__	// (macOS has OpenGL 2.1, or 3.2 and later only as a core profile: it then gives its newest, 4.1)
+#ifdef SLUG_PHONE
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+	SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8); SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8); SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8); SDL_AddEventWatch(phoneAway, nullptr);
+#elif defined(__APPLE__)	// (macOS has OpenGL 2.1, or 3.2 and later only as a core profile: it then gives its newest, 4.1)
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
 #endif
 	int firstW = wide && !ten ? 1281 : 1280, firstH = ten ? 800 : wide ? 720 : 960;
-	if (!hidden) slug_winsize_start(), slug_winsize_read(&firstW, &firstH);
-	window = SDL_CreateWindow("Metal Slug 6 (recomp)", firstW, firstH,
-			SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | FINE | (hidden ? SDL_WINDOW_HIDDEN : 0) | (fullscreen && !hidden ? SDL_WINDOW_FULLSCREEN : 0));
+	if (!hidden && !onCrt()) slug_winsize_start(), slug_winsize_read(&firstW, &firstH);
+	int crtX = 0, crtY = 0; if (onCrt()) slug_crt_screen(&crtX, &crtY, &firstW, &firstH);
+	constexpr const char *TITLE = "Metal Slug 6 (recomp)";
+	window = SDL_CreateWindow(TITLE, firstW, firstH,
+			SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | FINE | SDL_WINDOW_HIDDEN | (fullscreen && !hidden && !onCrt() ? SDL_WINDOW_FULLSCREEN : 0));	// (shown below, once it is the one that stays)
 	if (!window || !SDL_GL_CreateContext(window)) fail(std::string("Window/OpenGL: ") + SDL_GetError());
+	if (onCrt() && !hidden) SDL_SetWindowPosition(window, crtX, crtY), SDL_SetWindowFullscreen(window, true);
 	SDL_GL_SetSwapInterval(0); mayWait = vsync && !hidden;
 	if (!hidden) SDL_HideCursor();
 	loadGl();
@@ -1444,12 +1722,16 @@ int main(int argc, char **argv) {
 	}
 	}
 	if (const char *v = hidden ? getenv("MS6_WINDOW") : nullptr) { int w, h; if (sscanf(v, "%dx%d", &w, &h) == 2) SDL_SetWindowSize(window, w, h), SDL_SyncWindow(window); }
+	shade6read(onCrt() ? std::string() : settingsFile, window, false, remakeWindow);	// (HDR and Vulkan take another window: before anything is seen)
+	if (!hidden) SDL_ShowWindow(window), SDL_SyncWindow(window);
 
+	crtMeasure();
 	const bool firstBoot = GetFileAttributesA((save + "/ms6_boot.state").c_str()) == INVALID_FILE_ATTRIBUTES;
 	firstStart = firstBoot;
 	if (!hidden) {	// (before the core is loaded: no black window, and no launcher left standing on a Steam Deck)
 		int ww, wh; SDL_GetWindowSizeInPixels(window, &ww, &wh); bool changed; const auto &screen = wait6pixels(ww, wh, 0, firstBoot, changed);
-		layOver(screen, ww, wh, true, ww, wh); SDL_GL_SwapWindow(window);
+		if (shade6on()) shade6show(screen.data(), ww, wh, {0, 0, (float)ww, (float)wh}, false, nullptr, ww, wh);
+		else layOver(screen, ww, wh, true, ww, wh), showWindow();
 	}
 
 	HMODULE core = LoadLibraryA((exeDir + LIB_CORE).c_str());
@@ -1499,36 +1781,46 @@ int main(int argc, char **argv) {
 	double workOf = 0.012, waited = 0; unsigned lateHold = 120, lastSamples = 0, waits = 0, missed = 0;	// (late button reading)
 	double workSum = 0, workMax = 0; unsigned late = 0, resync = 0, underrun = 0, over = 0;
 	int qMin = 1 << 30, qMax = 0;
-	shade6read(settingsFile, window, false, remakeWindow);
-	if (slugattack::Asked() && loadSlot < 0) slugattack::Begin(shared ? shared : save);
+	if (slugattack::Asked() && loadSlot < 0) attackBegin(shared ? shared : save, slugattack::AskedKind());
 	if (const char *s = getenv("SLUG_START"); s && *s && loadSlot < 0) driving = true, driveFrom = 1; else if (titleFirst && loadSlot < 0 && !slugattack::Asked()) driving = toTitle = true, driveFrom = 1;
 	for (frameNo = 1; !quit && (!frames || frameNo <= frames); frameNo++) {
 		events();
 		if (!visits.empty() && frameNo == visits[0].at) menuAt = frameNo, menuKeys = visits[0].keys, menuShot = visits[0].shot, visits.erase(visits.begin());
+		if (haveFrame && frameNo > 10 && slug_crt_asks()) menuAsked = true;	// (while it loads, too: nobody should look at a bad picture for long)
 		if (menuAsked || (menuAt && frameNo == menuAt) || slugattack::Over()) {
 			menuAsked = false; menuAt = 0; rumbleStop();
 			if (stream) SDL_PauseAudioStreamDevice(stream);
-			switch (haveFrame ? menuLoop(wide, settingsFile, menuShot, menuKeys) : (int)M_CLOSED) {
+			const int chose = haveFrame ? menuLoop(wide, settingsFile, menuShot, menuKeys) : (int)M_CLOSED;
+			switch (chose) {
 			case M_QUIT: quit = true; break;
 			case M_BEGIN: slugattack::Leave(); asked = -1; resetAsked = driving = true; toTitle = false; driveFrom = frameNo; break;
 			case M_LANG: slugattack::Leave(); resetAsked = true; driving = toTitle = titleFirst; driveFrom = frameNo; break;
 			case M_RESET: slugattack::Leave(); resetAsked = true; driving = toTitle = titleFirst; driveFrom = frameNo; break;
-			case M_COIN: if (!slugattack::On()) coinFor = 8; break;
+			case M_COIN: if (!slugattack::On() || slugattack::Timed()) coinFor = 8; break;
 			case M_TEST: if (!slugattack::On()) testFor = 8, tell("GUNRUN'S SETTINGS OVERRIDE THIS MENU", 5000); break;
-			case M_ADVANCE: if (slugattack::On()) tell("NOT IN SCORE ATTACK"); else paused = true; break;
-			case M_ATTACK: if (slugattack::On()) slugattack::Leave(); slugattack::Begin(shared ? shared : save); runFrom = frameNo + 300; resetAsked = true; driving = true; toTitle = false; driveFrom = frameNo; break;
-			case 100: runs::save(); runs::stop(true); saveState(0); again = quit = true; break;	// (the place here is kept for when the player switches back)
+			case M_MAKERS: makersAsked = true; break;
+			case M_ADVANCE: if (slugattack::On()) tell(slugattack::NotHere()); else paused = true; break;
+			case M_ATTACK: case M_SPEEDRUN: case M_BOSSRUSH: case M_BOSSRUSH + 1: case M_BOSSRUSH + 2: case M_BOSSRUSH + 3: case M_BOSSRUSH + 4: case M_BOSSRUSH + 5: if (slugattack::On()) slugattack::Leave(); attackBegin(shared ? shared : save, chose >= M_BOSSRUSH ? slugattack::kBossRush + chose - M_BOSSRUSH : chose == M_SPEEDRUN ? slugattack::kSpeedrun : slugattack::kScoreRun); runFrom = frameNo + 300; resetAsked = true; driving = true; toTitle = false; driveFrom = frameNo; break;
+			case 100: runs::save(); runs::stop(true); if (!onCrt() || waiting() < 0) saveState(0); again = quit = true; break;	// (the place here is kept for when the player switches back)
 			}
+			if (!quit && slug_crt_restart(0)) { runs::save(); runs::stop(true); if (waiting() < 0) saveState(0); again = quit = true; }
 			if (stream) SDL_ResumeAudioStreamDevice(stream);
-			justMenu = true; if (set6(S_COUNTDOWN) && !hidden) resumeAt = SDL_GetTicks() + set6(S_COUNTDOWN) * 1000;
+			statesHeld = ~0u; fastOffHeld = ~0u, justMenu = true; if (set6(S_COUNTDOWN) && !hidden) resumeAt = SDL_GetTicks() + set6(S_COUNTDOWN) * 1000;
 			if (quit) break;
 		}
 		if (resumeAt) {
 			const Uint64 t = SDL_GetTicks(); if (quit || t >= resumeAt) resumeAt = 0; else { say = "RESUMING IN " + std::to_string((resumeAt - t + 999) / 1000); sayUntil = t + 100; present(wide, std::string()); SDL_Delay(10); frameNo--; continue; }
 		}
 		const bool away = !focused && !hidden && waiting() < 0;	// (loading goes on without the focus)
-		if (stream) { static float was = 1; const float now = driving || runs::skipping() || (away && set6(S_MUTE)) || (tool(S_FAST) && !hidden && (toolsHeld & 8)) ? 0 : (10 - set6(S_VOLUME)) / 10.f; if (now != was) SDL_SetAudioStreamGain(stream, was = now); }
+		if (stream) { static float was = 1; const float now = driving || runs::skipping() || backHeld || (away && set6(S_MUTE)) || (fastHeld() && !set6(S_FASTSOUND)) ? 0 : (10 - set6(S_VOLUME)) / 10.f; if (now != was) SDL_SetAudioStreamGain(stream, was = now); }
 		if ((paused && !steps) || away) rumbleStop();
+		static unsigned leaves = hidden && getenv("MS6_CRT_AWAY") ? atoi(getenv("MS6_CRT_AWAY")) : 0;	// checks: the player leaves at this picture, for a second
+		if (onCrt() && (away || (leaves && frameNo == leaves))) {
+			leaves = 0; if (stream) SDL_PauseAudioStreamDevice(stream);
+			if (!crtAway()) { runs::save(); runs::stop(true); saveState(0); again = quit = true; }
+			if (stream) SDL_ResumeAudioStreamDevice(stream);
+			frameNo--; continue;
+		}
 		if ((paused && !steps) || ((set6(S_PAUSE) == 0) && away)) {	// (stops between two pictures; the clock goes on where it was: see "stalled")
 			if (stateAsk != 2) {
 				if (stateAsk == 1) { tell(saveState(slot) ? "SAVED " + std::to_string(slot) : "NOT SAVED"); stateAsk = 0; }
@@ -1536,36 +1828,68 @@ int main(int argc, char **argv) {
 				SDL_Delay(15); frameNo--; continue;
 			}
 		}
+		// Rewind: while held, a moment further back every other sixtieth. The step after it shows it; the picture stays till the next
+		{
+			static const char *const test = hidden ? getenv("MS6_BACK") : nullptr; unsigned from = 0, to = 0; if (test) sscanf(test, "%u-%u", &from, &to), backTest = frameNo >= from && frameNo < to;	// checks: "from-to"
+			const bool may = tool(S_REWIND) && started && !driving && !runs::playing() && !paused && !resetAsked && !stateAsk;
+			static Uint64 nextBack;
+			if (may && rewinds() && back6.Begun()) {
+				const Uint64 t = SDL_GetTicksNS();
+				if (!hidden && backHeld && t < nextBack) { readInput(); if (haveFrame) present(wide, std::string()); SDL_DelayPrecise(std::min<Uint64>(nextBack - t, 4000000)); frameNo--; continue; }
+				nextBack = t + 33400000;
+				const Back *b = back6.Back(!backHeld, [](const void *p, size_t n) { return ((decltype(&::retro_unserialize))(void *)GetProcAddress(coreDll, "retro_unserialize"))(p, n); });
+				if (b) {
+					wentBack += backHeld > 0; runs::rewound(b->run); music6::Loaded(b->song);
+					if (b->point == pointNo && b->tries <= attempt.size()) attempt.resize(b->tries); else pointThere = false, attempt.clear();
+					replayAt = ~(size_t)0;
+				}
+				backHeld++; justLoaded = cameFromSave = true; pointAsk = 0;
+				char words[40]; snprintf(words, sizeof words, "REWIND  -%.1f s", wentBack / 10.); say = words; sayUntil = SDL_GetTicks() + 200;
+				if (hidden) fprintf(stderr, "BACK %u moment %u of %zu, %zu KB\n", frameNo, wentBack, back6.Moments(), back6.Bytes() >> 10);
+			} else if (backHeld) {
+				backHeld = wentBack = 0; constexpr int waits6[] = {0, 1, 3, 5}; const int n = waits6[std::clamp(set6(S_REWINDWAIT), 0, 3)];
+				if (stream) SDL_ClearAudioStream(stream);
+				if (n && !hidden) { resumeAt = SDL_GetTicks() + n * 1000; frameNo--; continue; }
+			}
+			if (!tool(S_REWIND) || resetAsked || stateAsk == 2 || runs::playing()) { if (back6.Begun()) back6.Forget(); }
+			else if (may && !backHeld && frameNo % 6 == 0) {
+				static const size_t size = ((decltype(&::retro_serialize_size))(void *)GetProcAddress(coreDll, "retro_serialize_size"))(); const Uint64 t = SDL_GetPerformanceCounter();
+				back6.Take(size, {music6::Now(), runs::step(), attempt.size(), pointNo}, [](void *p, size_t n) { return ((decltype(&::retro_serialize))(void *)GetProcAddress(coreDll, "retro_serialize"))(p, n); });
+				if (hidden && frameNo % 600 == 0) fprintf(stderr, "MOMENTS %u: %zu, %zu KB, the last took %.1f ms\n", frameNo, back6.Moments(), back6.Bytes() >> 10, (SDL_GetPerformanceCounter() - t) * 1000. / freq);
+			}
+		}
 		if (steps) steps--;
 		if (asks.count(frameNo)) { if (asks[frameNo] == 3) resetAsked = true; else if (asks[frameNo] > 6 && asks[frameNo] < 12) { static const int what[] = {8, 16, 64, 32, 128}; runs::scripted = what[asks[frameNo] - 7]; } else if (asks[frameNo] == 14) testFor = 18; else if (asks[frameNo] == 15) serviceFor = 18; else if (asks[frameNo] == 13) set6put(S_BRIGHT, !set6(S_BRIGHT)); else if (asks[frameNo] == 12) set6put(S_BARS, !set6(S_BARS)); else if (asks[frameNo] > 3) pointAsk = asks[frameNo] - 3; else stateAsk = asks[frameNo]; }
+		PHONE(const bool place = phone6::Asked(); if (place) stateAsk = 2;)	// (go on where the player was: slot 0)
 		if (resetAsked || stateAsk == 2 || pointAsk > 1) runs::lost();
 		static unsigned setFrom = 2, setTo = 60;
 		// (a first start: only once the kept start is written, as the game's program begins; it must hold the game as it is, or every later start would begin with these)
-		static bool bootKept = !firstBoot; if (!bootKept) { bootKept = GetFileAttributesA((save + "/ms6_boot.state").c_str()) != INVALID_FILE_ATTRIBUTES || frameNo > 6000; started = bootKept; setFrom = frameNo + (bootKept ? 0 : 1); setTo = frameNo + 60; if (started && hidden) fprintf(stderr, "STARTED at picture %u\n", frameNo); }	// (6000: it could not be written)
+		static bool bootKept = !firstBoot; if (!bootKept) { bootKept = GetFileAttributesA((save + "/ms6_boot.state").c_str()) != INVALID_FILE_ATTRIBUTES || frameNo > 6000; started = bootKept; if (started) SDL_SetWindowTitle(window, TITLE); setFrom = frameNo + (bootKept ? 0 : 1); setTo = frameNo + 60; if (started && hidden) fprintf(stderr, "STARTED at picture %u\n", frameNo); }	// (6000: it could not be written)
 		const bool waited6 = started && loadWaits >= 0; if (waited6) { const int n = loadWaits; loadWaits = -1; runs::lost(); const char *why = loadState(n); if (n) tell(why ? why : "LOADED " + std::to_string(n)); else DeleteFileA(slotFile(0).c_str()); setTo = 0; }
 	// (at power-on and after a reset only; a loaded save keeps its own)
 		if (resetAsked) setFrom = frameNo + 1, setTo = frameNo + 1200;
 		if (stateAsk == 2 || loadSlot >= 0) setTo = 0;
+		rushMission(ramNow());
 		if (!slugattack::On()) easyMission((unsigned char *)((decltype(&::retro_get_memory_data))(void *)GetProcAddress(core, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM));
 		if (frameNo >= setFrom && frameNo <= setTo && !runs::playing()) gameSettings((unsigned char *)((decltype(&::retro_get_memory_data))(void *)GetProcAddress(core, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM));
 		if (started && frameNo > setTo && runs::doing == runs::kNone && !slugattack::On())	// (the blood's color right away and in loaded saves too; not in a recorded run: with the other color the game goes on a little differently)
 			((unsigned char *)((decltype(&::retro_get_memory_data))(void *)GetProcAddress(core, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM))[0x2EF838] = !set6(S_BLOOD);
 		if (frameNo == 2 && loadSlot >= 0) { const char *why = loadState(loadSlot); if (why && loadSlot) tell(why); if (!loadSlot && loadWaits < 0) DeleteFileA(slotFile(0).c_str()); }
-		if (pointAsk && slugattack::On()) tell("NOT IN SCORE ATTACK"), pointAsk = 0;
+		if (pointAsk && slugattack::On()) tell(slugattack::NotHere()), pointAsk = 0;
 		if (pointAsk) {	// 1 set, 2 back, 3 replay
 			if (pointAsk > 1 && attempt.size() > 2) lastTry = attempt;
 			const bool showIt = pointAsk == 3 && pointThere && !lastTry.empty(); const char *w = pointAsk == 3 && pointThere && !showIt ? "NOTHING TO REPLAY YET" : practicePoint(pointAsk == 1);
-			if (*w) tell(w); else { justLoaded = pointThere = true; attempt.clear(); replayAt = showIt ? 0 : ~(size_t)0; if (showIt) tell("REPLAY"); }
-			if (pointAsk == 1) replayAt = ~(size_t)0; pointAsk = 0;
+			if (*w) tell(w); else { justLoaded = pointThere = true; attempt.clear(); pointNo++; replayAt = showIt ? 0 : ~(size_t)0; if (showIt) tell("REPLAY"); }
+			if (pointAsk == 1) pointNo++, replayAt = ~(size_t)0; pointAsk = 0;
 		}
 		if (stateAsk == 1) tell(saveState(slot) ? "SAVED " + std::to_string(slot) : started ? "NOT SAVED" : "WAIT UNTIL THE GAME HAS STARTED");
-		if (stateAsk == 2) { const char *why = loadState(slot); if (why || loadWaits < 0) tell(why ? why : "LOADED " + std::to_string(slot)); }
-		if (resetAsked) retro_reset();
+		if (stateAsk == 2) { const char *why = loadState(PHONE(place ? 0 :) slot); if (why || loadWaits < 0) tell(why ? why : PHONE(place ? "LOADED" :) "LOADED " + std::to_string(slot)); }
+		if (resetAsked) retro_reset(), makers6 = {};
 		if (resetAsked || stateAsk == 2 || waited6) pointThere = false, attempt.clear(), replayAt = ~(size_t)0;	// (another game: the point stays, the tries are over)
 		if (resetAsked || stateAsk == 2 || waited6 || frameNo == 2 || justMenu) justLoaded = true;
 		justMenu = false;
 		stateAsk = 0; resetAsked = false;
-		const bool quick = driving || runs::skipping() || tool(S_FAST) && !hidden && toolsHeld & 8;
+		const bool quick = driving || runs::skipping() || fastHeld() || backHeld;
 		rushed = false;
 		if (set6(S_EARLY) && !set6(S_RAPID) && !hidden && pace && !quick && !driving && lateHold == 0 && lastSamples && frameNo > 60) {
 			const Uint64 from = start + (Uint64)(due * freq), upTo = start + (Uint64)((due + (double)lastSamples / rate - workOf - 0.0025) * freq); Uint64 t = SDL_GetPerformanceCounter();
@@ -1585,6 +1909,12 @@ int main(int argc, char **argv) {
 		}
 		if (lateHold) lateHold--;
 		if (!hidden || padTest) readInput(), readAt = SDL_GetTicksNS(), pressedBefore[0] = buttons[0], pressedBefore[1] = buttons[1]; else buttons[0] = buttons[1] = 0;
+		if (backHeld) buttons[0] = buttons[1] = 0;	// (what is pressed meanwhile is not the game's)
+		if (makers6.ram) {	// (the presses that open the makers' menu, and end their pause after it)
+			if (makersAsked) { makersAsked = false; if (slugattack::On()) tell(slugattack::NotHere()); else if (!set6(S_DEBUGMENU)) tell(slugdebug::kOpenOff); else opener6.Ask(); }
+			const auto step = opener6.Step(makers6, '6'); if (step != slugdebug::Opener::kAsIs) buttons[0] = step == slugdebug::Opener::kPress ? 1u << B_R | 1u << B_X : 0;
+			if (step == slugdebug::Opener::kNotNow) tell(slugdebug::kOpenNot);
+		}
 		if (coinFor) coinFor--, buttons[0] |= 1u << B_SEL;
 		if (serviceFor) serviceFor--, buttons[0] |= 1u << B_SERVICE;
 		if (testFor) testFor--, buttons[0] |= 1u << B_TEST;
@@ -1593,11 +1923,14 @@ int main(int argc, char **argv) {
 		if (runs::changed) runs::changed = false, settingsFile.empty() || set6write(settingsFile);
 		if (hidden && getenv("MS6_BOARD")) boardTest((unsigned char *)((decltype(&::retro_get_memory_data))(void *)GetProcAddress(core, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM));
 		if (hidden && getenv("MS6_RIDE")) rideTest((unsigned char *)((decltype(&::retro_get_memory_data))(void *)GetProcAddress(core, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM));
-		if (set6(S_RAPID)) rapidFire((unsigned char *)((decltype(&::retro_get_memory_data))(void *)GetProcAddress(core, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM));
+		if (hidden && getenv("MS6_ITEM")) itemTest((unsigned char *)((decltype(&::retro_get_memory_data))(void *)GetProcAddress(core, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM));
+		if (hidden && getenv("MS6_LIFE")) lifeTest((unsigned char *)((decltype(&::retro_get_memory_data))(void *)GetProcAddress(core, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM));
+		if (static const unsigned late = hidden && getenv("MS6_RAPID") ? atoi(getenv("MS6_RAPID")) : ~0u; set6(S_RAPID) || frameNo >= late) rapidFire((unsigned char *)((decltype(&::retro_get_memory_data))(void *)GetProcAddress(core, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM));
 		if (slugattack::On()) for (unsigned &b : buttons) b &= ~(1u << B_TEST | 1u << B_SERVICE);	// (the test menu could change the run's settings; the service switch gives credits)
+		if (static bool was; slugattack::Timed()) { const bool now = buttons[1] >> B_START & 1; if (now && !was && !slugattack::Over()) tell(slugattack::Rush() ? "A BOSS RUSH IS FOR ONE PLAYER" : "A SPEEDRUN IS FOR ONE PLAYER"); was = now; }
 		if (slugattack::On()) buttons[1] = 0;	// (from the start on: he could join while player 1 chooses)
 		if (const slugattack::Hold no = slugattack::Held(); no.others) {	// (one player and one credit)
-			buttons[1] = 0; buttons[0] &= ~(1u << B_SEL); if (no.start) buttons[0] &= ~(1u << B_START); if (no.all) buttons[0] = 0;
+			buttons[1] = 0; if (no.coins) buttons[0] &= ~(1u << B_SEL); if (no.start) buttons[0] &= ~(1u << B_START); if (no.all) buttons[0] = 0;
 		}
 		static bool drove; if (drove && !driving) start = SDL_GetPerformanceCounter() - (Uint64)(due * freq); drove = driving;	// (a save loaded on the way)
 		if (driving) { toSelect((unsigned char *)((decltype(&::retro_get_memory_data))(void *)GetProcAddress(core, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM)); if (!driving) drove = false, start = SDL_GetPerformanceCounter() - (Uint64)(due * freq); }
@@ -1610,12 +1943,15 @@ int main(int argc, char **argv) {
 		static bool cheated; const bool cheat = tool(S_INVINCIBLE) || tool(S_AMMO) || tool(S_BOMBS) || tool(S_INFLIVES) || tool(S_CLOCK) || tool(S_ARMOR);
 		if (!slugattack::On()) firstWeapon((unsigned char *)((decltype(&::retro_get_memory_data))(void *)GetProcAddress(core, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM), justLoaded);
 		boxes((unsigned char *)((decltype(&::retro_get_memory_data))(void *)GetProcAddress(core, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM));
+		debug6((unsigned char *)((decltype(&::retro_get_memory_data))(void *)GetProcAddress(core, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM));
 		if (cheat || cheated) cheats((unsigned char *)((decltype(&::retro_get_memory_data))(void *)GetProcAddress(core, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM), justLoaded);
 		cheated = cheat; const bool freshRam = justLoaded; justLoaded = false;
 		const Uint64 t0 = SDL_GetPerformanceCounter();
 		pending.clear();
 		if (taFrame) SetEnvironmentVariableA("MS6_TA_NOW", frameNo >= taFrame && frameNo < taFrame + 2 ? "1" : "0");
 		{ static int *const bars = (int *)(void *)GetProcAddress(core, "ms6_bars"); if (bars) *bars = set6(S_BARS); }	// Arcade black bars: the picture only
+		{ static int *const calm = (int *)(void *)GetProcAddress(core, "ms6_calm"); if (calm) *calm = set6(S_FLASHES); }	// Screen flashes Off: the picture only
+		{ static int *const none = (int *)(void *)GetProcAddress(core, "ms6_no_credits"); if (none) *none = set6(S_CREDITS); }	// Show credits Off: the picture only
 		if (hidden) { static const bool once = [&] { for (auto &q : {std::pair("MS6_CPU", "ms6_slice"), std::pair("MS6_REND", "ms6_render_part")}) if (const char *v = getenv(q.first)) if (int *g = (int *)(void *)GetProcAddress(core, q.second)) *g = *g * atoi(v) / 100, printf("%s %s percent\n", q.second, v); return true; }(); (void)once; }	// checks: speeds of the emulated board
 		{
 			static void (*const half)(int, void (*)()) = (void (*)(int, void (*)()))(void *)GetProcAddress(core, "ms6_half");
@@ -1628,6 +1964,13 @@ int main(int argc, char **argv) {
 			for (int i = 0; i < 6; i++) other |= ram[at[i]] != before[i], before[i] = ram[at[i]];
 			if (other && !freshRam && started && frameNo > setTo && !runs::playing() && !slugattack::On()) { setFrom = frameNo + 1, setTo = frameNo + 1200; if (hidden) fprintf(stderr, "SETTINGS again at picture %u\n", frameNo); }
 		}
+		bossStep(ramNow(), justLoaded);
+		if (static uint64_t sixtieths; slugattack::Timed()) {	// (the board's: a step that takes two counts as two)
+			sixtieths += std::clamp((int)(pending.size() / 2 / 737.13 + 0.5), 1, 4); if (frameNo > runFrom) {
+				const auto look = runLook(ramNow()); const int stage = ramNow()[0x3fb922]; slugattack::Time(sixtieths, look, 44100 / 737.13);
+				slugattack::Fights(sixtieths, look, bossNow, stage < 4 ? 1 : stage < 9 ? 2 : stage < 14 ? 3 : stage < 18 ? 4 : 5, 5, 44100 / 737.13);
+			}
+		}
 		if (slugattack::Playing() && frameNo > runFrom) attackStep((unsigned char *)((decltype(&::retro_get_memory_data))(void *)GetProcAddress(core, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM));
 		if (hidden) if (static const char *slow = getenv("MS6_SLOW"); slow && frameNo > 400) SDL_DelayPrecise((Uint64)(atof(slow) * 1e6));	// checks: a slower machine, so many ms more for each step
 		const double work = (SDL_GetPerformanceCounter() - t0) / (double)freq;
@@ -1635,20 +1978,34 @@ int main(int argc, char **argv) {
 		shownAt = frameNo; shownWork = (unsigned)(work * 1e6); shownHalf = halfReady;
 		if (frameNo > 600) { workSum += work; if (work > workMax) workMax = work; }
 		const unsigned samples = (unsigned)pending.size() / 2;
+		{	// how loud its music and its effects are
+			static int *const both[] = {(int *)(void *)GetProcAddress(core, "ms6_music_level"), (int *)(void *)GetProcAddress(core, "ms6_effects_level")};
+			const int now[] = {100 - 10 * set6(S_MUSICVOL), 100 - 10 * set6(S_FXVOL)}; for (int i = 0; i < 2; i++) if (both[i]) *both[i] = now[i];
+			music6::Volume(now[0]);
+		}
+		music6::Step(ramNow(), set6(S_MUSIC), frameNo); { static int *const none = (int *)(void *)GetProcAddress(core, "ms6_no_music"); if (none) *none = music6::Silent(); }
+		music6::Mix(pending.data(), samples);	// The player's own music (volume, fast forward and videos have it from here)
 		runs::note(samples);
 		if (frameNo > 600 && samples && work > samples / 44100.0) { over++; if (showLog) fprintf(stderr, "SLOW picture %u: %.1f ms of work for %.1f ms of game\n", frameNo, work * 1000, samples / 44.1); }
 		audioFrames += samples;
 		workOf = work > workOf ? work : workOf + (work - workOf) * 0.01; lastSamples = samples;	// (up at once, down slowly)
 		if (work > 0.014 || quick) lateHold = 120;
 		if (keepWav) wav.insert(wav.end(), pending.begin(), pending.end());
+		std::vector<int16_t> *heard = &pending;
+		if (const bool on = set6(S_FASTSOUND) && !slugattack::On(); samples && (on || fastSound.Used())) {	// Sound while fast forwarding
+			fastPlayed = pending; fastPlayed.resize(std::max<size_t>(pending.size(), 8192 * 2)); const bool fast = fastHeld() && !driving && !runs::skipping();
+			const size_t n = fastSound.Step(on, fast ? slugsound::Now::Fast : slugsound::Now::Plays, true, frameNo, false, fastPlayed.data(), samples, fastPlayed.size() / 2, rate, stream ? SDL_GetAudioStreamQueued(stream) / 4 : -1, rate * 80 / 1000, fastTimes() ? fastTimes() : 6);
+			fastPlayed.resize(n * 2); heard = &fastPlayed;
+		}
 		if (stream && samples) {
 			const int queued = SDL_GetAudioStreamQueued(stream);
 			if (frameNo > 600) { if (queued < qMin) qMin = queued; if (queued > qMax) qMax = queued; underrun += queued == 0; }
 			// nudge playback speed (at most 0.5 %) so the queue stays near its target
-			float ratio = 1.0f + 0.005f * (float)(queued - target) / target;
-			ratio = ratio < 0.995f ? 0.995f : ratio > 1.005f ? 1.005f : ratio;
+			const float most = byCrt() ? 0.02f : 0.005f;	// (a CRT may be a little off)
+			float ratio = 1.0f + most * (float)(queued - target) / target;
+			ratio = ratio < 1 - most ? 1 - most : ratio > 1 + most ? 1 + most : ratio;
 			SDL_SetAudioStreamFrequencyRatio(stream, ratio);
-			if (queued < target * 4 && !driving) SDL_PutAudioStreamData(stream, pending.data(), (int)pending.size() * 2);
+			if (queued < target * 4 && !driving) SDL_PutAudioStreamData(stream, heard->data(), (int)heard->size() * 2);
 		}
 		// checks only: MS6_PEEK/MS6_POKE="ramoffset[=value],..." (hex), poke applied after each picture while hidden
 		if (hidden && (getenv("MS6_PEEK") || getenv("MS6_POKE"))) {
@@ -1701,7 +2058,7 @@ int main(int argc, char **argv) {
 		cap_keep(set6(S_KEEP));
 		if (const char *w = cap_note()) tell(w);
 		if (hidden) { const int ask = cap_script(frameNo); if (ask & 1) cap_video(); if (ask & 2) cap_last(); if (ask & 4) shotAsked = true; if (ask) runs::scripted = ask; }
-		if (set6(S_AUTOSAVE) == 0 && !slugattack::On() && !runs::playing()) {	// at the start of each mission: the first picture of a new one with a player in it
+		if (set6(S_AUTOSAVE) == 0 && !slugattack::On() && !runs::playing() && !makers6.featureWords[slugdebug::kOpened]) {	// at the start of each mission: the first picture of a new one with a player in it
 			static int had = -1; static unsigned seen;
 			const unsigned char *ram = (const unsigned char *)((decltype(&::retro_get_memory_data))(void *)GetProcAddress(core, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM);
 			auto rd = [&](unsigned a) { unsigned v; memcpy(&v, ram + (a & 0xffffff), 4); return v; };
@@ -1718,11 +2075,13 @@ int main(int argc, char **argv) {
 			start -= (Uint64)((double)samples / rate * freq); haveFrame = lastW && frameNo % 8 == 0;	// (also where the game makes no picture: the bar goes on)
 			if (haveFrame && !shots.count(frameNo)) { p_glBindFramebuffer(0x8D40, fbo); p_glDisable(0x0C11); p_glClearColor(0, 0, 0, 1); p_glClear(0x4000); p_glBindFramebuffer(0x8D40, 0); }
 		}
-		else if (runs::skipping() || (tool(S_FAST) && !hidden && (toolsHeld & 8))) start -= (Uint64)((double)samples / rate * freq), haveFrame = haveFrame && frameNo % 4 == 0;	// (as fast as it goes, every fourth picture shown)
+		else if (const int times = fastTimes(); times && fastHeld() && !runs::skipping()) start -= (Uint64)((double)samples / rate * freq * (times - 1) / times), haveFrame = haveFrame && frameNo % (times > 4 ? 4 : times > 2 ? 2 : 1) == 0;	// (about as many pictures shown as ever)
+		else if (runs::skipping() || fastHeld()) start -= (Uint64)((double)samples / rate * freq), haveFrame = haveFrame && frameNo % 4 == 0;	// (as fast as it goes, every fourth picture shown)
 		due += (double)samples / rate; playedFor += (double)samples / rate;
 		if (pace) {
-			const Uint64 at = start + (Uint64)(due * freq), now = SDL_GetPerformanceCounter();
-			if (now > at + freq / 1000) { if (frameNo > 600) missed++; lateHold = 120; }
+			const bool screen = byCrt() && !quick;	// (on a CRT its refresh ends the wait: only until shortly after the last one before that)
+			const Uint64 at = start + (Uint64)(due * freq - (screen ? 0.75 / crtRate * freq : 0)), now = SDL_GetPerformanceCounter();
+			if (now > at + (screen ? freq / 100 : freq / 1000)) { if (frameNo > 600) missed++; lateHold = 120; }
 			if (rushed && now < at) ;	// (Early frame: at once)
 			else if (now < at) SDL_DelayPrecise((Uint64)((at - now) * 1e9 / freq));
 			else if (now - at > freq / 10) { start += now - at; resync++; }	// stalled (window moved, loading): do not race to catch up
@@ -1750,6 +2109,9 @@ int main(int argc, char **argv) {
 			}
 		}
 		if (haveFrame) { present(wide, frames && frameNo == frames ? windowShot : std::string()); if (hidden) shownLine(0); }
+		if (haveFrame && pace && byCrt() && !quick) {	// the game's clock goes with the screen's: a picture came a little early or late, but never a whole refresh
+			const double off = ((double)SDL_GetPerformanceCounter() - (start + due * freq)) / freq * crtRate; start += (Sint64)((off - std::round(off)) / crtRate * freq);
+		}
 		if (pressedAt && pressedAt < readAt) { if (haveFrame) { const double ms = (SDL_GetTicksNS() - pressedAt) / 1e6; if (ms < 500) pressMs = pressMs < 0 ? ms : pressMs + (ms - pressMs) * 0.2; } pressedAt = 0; }
 		last = SDL_GetPerformanceCounter();
 	}
@@ -1767,11 +2129,15 @@ int main(int argc, char **argv) {
 	}
 	fflush(nullptr);
 	runs::save();
+	PHONE(if (!again) keepPlace(true);)
 	slugattack::Leave();	// (quitting a run: the score so far counts)
 	retro_unload_game();	// writes the game's settings memory
 	retro_deinit();
 	cap_end();
 	fflush(nullptr);
+#ifdef SLUG_PHONE
+	return again ? 77 : 0;	// (77: the app starts it again. The activity ends the process)
+#endif
 	if (again && getenv("SLUG_RESTART")) TerminateProcess(GetCurrentProcess(), 77);	// the launcher starts it again
 	if (again && !hidden) {	// by itself: the same call without the picture's options, which the settings file now says
 #ifdef _WIN32
@@ -1779,7 +2145,12 @@ int main(int argc, char **argv) {
 		if (!vsync) line += " --no-vsync"; if (mute) line += " --mute";
 		STARTUPINFOA si = {sizeof si}; PROCESS_INFORMATION pi; if (CreateProcessA(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) AllowSetForegroundWindow(pi.dwProcessId);
 #else
-		std::vector<std::string> list = {exeDir + "ms6play", "--roms", roms, "--save", save, "--settings", settingsFile, "--load", "0"};
+#ifdef __APPLE__
+		const std::string self = programFile();
+#else
+		const std::string self = exeDir + "ms6play";
+#endif
+		std::vector<std::string> list = {self, "--roms", roms, "--save", save, "--settings", settingsFile, "--load", "0"};
 		if (!vsync) list.push_back("--no-vsync"); if (mute) list.push_back("--mute");
 		std::vector<char *> call; for (std::string &one : list) call.push_back(one.data()); call.push_back(nullptr);
 		execv(call[0], call.data());	// (only comes back if it could not start)

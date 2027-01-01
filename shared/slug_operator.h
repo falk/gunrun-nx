@@ -33,7 +33,7 @@ static inline int slug_preset60_of(int shape, int area, int speed, int stretch, 
     X(continues, "Continues", "Off means a Game Over is really the end.", "On", "Off")                                  \
     X(play_time, "Time limit", "How much time the clock gives you. The machines were set to 60.", "60 (normal)", "70", \
         "80", "90")                                                                                                    \
-    X(coins, "Free play", "On needs no coins. Off is like the real machine: put a coin in with Select first.", "On",   \
+    X(coins, "Free play", "On needs no coins. Off is like the real machine: put a coin in first. On a gamepad, choose a button for Coin under Controls.", "On",   \
         "Off")                                                                                                         \
     X(demo_sound, "Demo sound", "Sound while the title screen and demos play on their own.", "On", "Off")              \
     X(how_to_play, "How to Play", "The instructions you see when you start a game.", "On", "Off")                      \

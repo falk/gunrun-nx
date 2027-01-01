@@ -127,8 +127,8 @@ static std::chrono::steady_clock::time_point g_page;
 bool msxx_menu_page() { return std::chrono::steady_clock::now() - g_page < std::chrono::milliseconds(150); }
 
 // How to Play is open (its part with the pages) and was drawn a moment ago
+constexpr float kHow = 0.99999f;  // the mark on it: as good as fully seen. (Its place alone won't do: another page may get that memory)
 static uint32_t g_how = 0;
-static bool g_how_shown = false;
 static std::chrono::steady_clock::time_point g_how_seen;
 static bool ours_screen(const uint8_t* base, uint32_t element);
 // An element and all it holds is about to be drawn: {device, colour factor, ...}.
@@ -137,8 +137,8 @@ extern "C" REX_FUNC(sub_825252D0) {
   const uint32_t element = ctx.r3.u32, draw = ctx.r4.u32, mark = R32(base, element + 20);
   const bool ours = mark == std::bit_cast<uint32_t>(kOurs);
   g_drawn = element;
-  if (g_how && element == g_how) g_how_seen = std::chrono::steady_clock::now(), g_how_shown = true;
-  else if (g_how && std::chrono::steady_clock::now() - g_how_seen > (g_how_shown ? std::chrono::milliseconds(250) : std::chrono::seconds(3))) g_how = 0, button_art::g_original = false;
+  if (element == g_how && mark == std::bit_cast<uint32_t>(kHow)) g_how_seen = std::chrono::steady_clock::now(), button_art::g_original = true;
+  else if (button_art::g_original && std::chrono::steady_clock::now() - g_how_seen > std::chrono::milliseconds(250)) button_art::g_original = false;
   // (the words in place of the screen's choices are longer than those: room for them)
   if (ours_screen(base, element) && std::bit_cast<float>(R32(base, element + 12)) < 280) W32(base, element + 12, std::bit_cast<uint32_t>(280.0f));
   if (R32(base, element + 12) == 0x44570000 && R32(base, element + 16) == 0x43F00000) g_page = std::chrono::steady_clock::now();  // 860, 480
@@ -251,8 +251,8 @@ extern "C" REX_FUNC(sub_8289F8A0) {
   if (ctx.r3.s32 >= 0) button_art::Loaded(base, name, R32(base, to));
 }
 
-// A page looks for a part of its own by name (scene, name, where to). How to Play stays as the console has it: from its opening
-// until it is no longer drawn.
+// A page looks for a part of its own by name (scene, name, where to). How to Play stays as the console has it, for as
+// long as it is drawn.
 extern "C" REX_FUNC(__imp__sub_82508330);
 extern "C" REX_FUNC(sub_82508330) {
   const bool how = Letters(base, ctx.r4.u32) == "tabscnHowToPlay";
@@ -263,8 +263,7 @@ extern "C" REX_FUNC(sub_82508330) {
     ctx.r1.u64 = was.r1.u32 - 128;
     g_how = DataOf(ctx, base, R32(base, to));
     ctx = was;
-    g_how_shown = false, g_how_seen = std::chrono::steady_clock::now();
-    button_art::g_original = g_how != 0;
+    if (g_how) W32(base, g_how + 20, std::bit_cast<uint32_t>(kHow));
   }
 }
 

@@ -30,17 +30,53 @@
         "Stops the picture from tearing by waiting for your screen. It adds a little input lag and needs a screen of " \
         "60 Hz or more.",                                                                                              \
         "Off", "On")                                                                                                   \
-    X(fps60, "Display", "60fps (experimental)",                                                                        \
+    X(fps60, "Display", "60fps",                                                                                       \
         "Draws an extra picture between every two of the game's own, so everything moves more smoothly. The game "     \
         "itself "                                                                                                      \
         "doesn't change. Works best with Speed on Optimized. It adds 1/60 of a second of input lag, and you may see "  \
         "glitches. Turns the options under Less input lag off.",                                                       \
         "Off", "On")
 
+// The same for the rows that came later: behind all others in the launcher's list, whose first ones are read by their place
+#define SLUG_FLASH(X)                                                                                                  \
+    X(screen_flashes, "Display", "Screen flashes",                                                                     \
+        "The white flashes that fill the screen when you fire the shotgun, and in some explosions. Turn them off if "  \
+        "they bother your eyes. Smaller flashes, like the ones on enemies you hit, stay.",                             \
+        "On", "Off")                                                                                                   \
+    X(show_credits, "Game", "Show credits",                                                                            \
+        "The number of coins at the bottom of the screen. With Free play on, you don't need it.",                      \
+        "On", "Off")                                                                                                   \
+    X(boss_health, "Display", "Boss health bar", SLUG_BOSS_WORDS, "Off", "On")                                         \
+    X(slug_attack, "Controls", "Slug attack", SLUG_ATTACK_WORDS, "Shoot + Jump", "D")
+
+// (1, 2, 2 Turbo, X and 3: in 4 and 5 D is the game's own button for it)
+#define SLUG_ATTACK_WORDS                                                                                              \
+    "The button that makes your Slug charge and blow up. With D, pressing Shoot and Jump together no longer does it, so " \
+    "you can jump while you keep firing. D is V on the keyboard and Y on a gamepad, unless you changed it."
+
+#define SLUG_BOSS_WORDS "Shows a boss's name and how much health it has left, at the top of the screen."
+
+// ... and one that says itself when it changes (slug_music.h)
+#define SLUG_MUSIC(X)                                                                                                  \
+    X(custom_soundtrack, "Audio", "Custom soundtrack",                                                                 \
+        "Plays your own music instead of the game's, from the game's soundtrack folder. Give a file the name of the "   \
+        "song it replaces (songs.txt in the folder lists them), or put in any music and it plays one file after "       \
+        "another. Ogg, MP3, FLAC and WAV. If you change this while you play, it starts with the next song.",            \
+        "On", "On, shuffled", "Off")
+
+// The two right after Volume (slug_parts.h)
+#define SLUG_LEVELS "100%", "90%", "80%", "70%", "60%", "50%", "40%", "30%", "20%", "10%", "Muted"
+#define SLUG_VOLUMES(X)                                                                                                \
+    X(music_volume, "Audio", "Music volume", "How loud the music is.", SLUG_LEVELS)                                    \
+    X(effects_volume, "Audio", "Effects volume", "How loud the sound effects and voices are.", SLUG_LEVELS)
+
 enum {
 
 #define X(key, ...) SLUG_QOL_##key,
     SLUG_QOL(X)
+    SLUG_FLASH(X)
+    SLUG_MUSIC(X)
+    SLUG_VOLUMES(X)
 #undef X
         SLUG_QOL_COUNT
 };

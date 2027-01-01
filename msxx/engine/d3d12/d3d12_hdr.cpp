@@ -18,11 +18,12 @@
 #include "../hdr/slug_hdr.h"
 
 REXCVAR_DECLARE(bool, screen_vsync);
-REXCVAR_DEFINE_BOOL(hdr, false, "UI/Presenter", "Show the picture in HDR10 if the screen can");
+REXCVAR_DEFINE_STRING(hdr, "false", "UI/Presenter", "Show the picture in HDR10 if the screen can: false, subtle, true");
 REXCVAR_DEFINE_INT32(hdr_peak, 1000, "UI/Presenter", "HDR: the brightest, in nits").range(100, 10000);
 REXCVAR_DEFINE_INT32(hdr_paper, 0, "UI/Presenter", "HDR: a plain white, in nits; 0: what the system uses").range(0, 1000);
 REXCVAR_DEFINE_INT32(hdr_contrast, 5, "UI/Presenter", "HDR: 0 to 10, 5 as made").range(0, 10);
 REXCVAR_DEFINE_BOOL(hdr_wide, false, "UI/Presenter", "HDR: stronger colours");
+static bool HdrOn() { return REXCVAR_GET(hdr) != "false"; }
 
 namespace rex::ui {
 namespace {
@@ -38,7 +39,7 @@ void Say(const std::string& what) {
 }  // namespace
 std::string HdrTrouble() {
   std::lock_guard guard(g_lock);
-  return REXCVAR_GET(hdr) ? g_trouble : std::string();
+  return HdrOn() ? g_trouble : std::string();
 }
 bool HdrShown() { return g_shown; }
 bool CaptureHdr(std::string file) {
@@ -81,6 +82,7 @@ struct D3D12Hdr::Impl {
     l.paper = REXCVAR_GET(hdr_paper) ? float(REXCVAR_GET(hdr_paper)) : slughdr::UsualPaper();
     l.contrast = REXCVAR_GET(hdr_contrast);
     l.wide = REXCVAR_GET(hdr_wide);
+    l.subtle = REXCVAR_GET(hdr) == "subtle";
     return l;
   }
   static void Turn(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
@@ -149,7 +151,7 @@ D3D12Hdr::~D3D12Hdr() { g_shown = false; }
 
 bool D3D12Hdr::Wanted(void* window) {
   Impl& m = *impl_;
-  if (!REXCVAR_GET(hdr)) {
+  if (!HdrOn()) {
     m.asked = m.refused = false;
     m.why.clear();
     return false;

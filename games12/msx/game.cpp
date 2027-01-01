@@ -23,8 +23,10 @@
 #include "../../shared/training/nc/runtime/native68k.h"
 #include "../../shared/training/nc/runtime/runngun.h"
 #include "songs.h"
+#include "../../shared/slug_boss_neo.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <iterator>
 
 namespace neogecomp {
@@ -361,7 +363,7 @@ namespace {
         return false;
     }
     bool AsksForVehicle(const Board &b, int side) {
-        return Playing(b, side) && (Byte(b, side ? 0x10FD9D : 0x10FD97) & 0x80) != 0;
+        return Playing(b, side) && (Byte(b, side ? 0x10FD9C : 0x10FD96) & 0x80) != 0;
     }
     void CallVehicle(Board &b, int side) {
         if (Word(b, kVehicle[side]) == 0 && !SlugAbout(b)) {
@@ -394,7 +396,13 @@ namespace {
             SetWord(b, at, static_cast<uint16_t>(v >> 16));
             SetWord(b, at + 2, static_cast<uint16_t>(v));
         };
-        setLong(slug + 0x28, Long(b, soldier + 0x28) - (static_cast<uint32_t>(Word(b, kCameraX)) << 16));
+        // (Carried by a truck or a lift, his place is counted from there: then his place in the picture, +0x3C, is right)
+        uint32_t place = Long(b, soldier + 0x28) - (static_cast<uint32_t>(Word(b, kCameraX)) << 16); // Without the camera, it is added
+        const uint32_t seen = static_cast<uint32_t>(Word(b, soldier + 0x3C)) << 16;
+        if (std::abs(static_cast<int32_t>(place - seen) >> 16) > 32) {
+            place = seen;
+        }
+        setLong(slug + 0x28, place);
         // Made by the soldier, the Slug is linked to run after him (0040BC: after A6, +4 the one before, +8 the one after,
         // +0xC the maker, +0x10 the depth); but a soldier takes a Slug only in the frame it offers itself (0AA488), so it
         // goes before both soldiers instead, made by the mission's script
@@ -525,6 +533,7 @@ namespace {
     runngun::Facts Facts() {
         runngun::Facts f;
         f.stages = {"Mission 1", "Mission 2", "Mission 3", "Mission 4", "Mission 5", "Final Mission"};
+        f.bosses = slugboss::BossNames('X');
         f.start = [](Board &) {
             static bool added = false;
             if (!added) {
@@ -560,6 +569,7 @@ namespace {
         f.atPoint = AtPlace;
         f.vehicle = "Slug";
         f.vehicleButton = "D";
+        f.makers = 'X';
         f.asks = AsksForVehicle;
         f.callVehicle = CallVehicle;
         f.boxes = ReadBoxes;

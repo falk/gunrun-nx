@@ -259,7 +259,7 @@ class Lists1:
 # Splashes and puffs of gas: they are over in a moment, so they still fade.
 BRIEF = {'1': 'a7', '2': '', 'x': '5a0 5a4'}
 # Steps set through a table, as seen in the game.
-STEPS = {'1': '', '2': '599e0', 'x': 'da4a8 21fc8 31fbe'}
+STEPS = {'1': '', '2': '599e0', 'x': 'da4a8 21fc8 31fbe bd50e bd95e'}
 
 
 def steps(rom, first):

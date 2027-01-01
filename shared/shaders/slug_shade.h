@@ -55,6 +55,7 @@ const uint32_t *display_layer(const SDL_Rect *at, int ow, int oh, int cut, int *
 /* What is laid over the game's place, stretched to it (*w x *h, the same pixels): the FPS counter. NULL: nothing. Once
  * a picture shown */
 const uint32_t *display_words(int screen_w, int *w, int *h, int *changed);
+extern int display_from, display_to; // ... the rows that changed
 /* The border into a picture of the whole window. 0: there is none */
 int display_under(uint32_t *rgba, int ow, int oh, const SDL_Rect *at);
 

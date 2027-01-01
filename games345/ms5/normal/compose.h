@@ -179,7 +179,7 @@ void sized(const uint32_t *in, std::vector<uint32_t> &out, int w) {
     }
     // Where a map is known for the sprites of stream ring 2, that map alone says what is there, empty cells included:
     // the ring's own guess (the picture repeated) would show through them. Not past a wall that stops dead (l.cut).
-    auto mapped = [&](int x) {
+    auto asked = [&](int x) {
         if (margin::fill.title || !margin::fill.active || streams.extra < 0) return false;
         for (int i = 0; i < margin::fill.n; i++) {
             const auto &l = margin::fill.L[i];
@@ -189,6 +189,11 @@ void sized(const uint32_t *in, std::vector<uint32_t> &out, int w) {
         }
         return false;
     };
+    bool map[W] = {}; // The same on every line
+    for (int x = -pad; x < 320 + pad; x++)
+        if (ext_margin(view, x + pad)) map[B + x] = asked(x);
+    const auto mapped = [&](int x) { return map[B + x]; };
+    const bool plain = !(extended() && margin::fill.panel);
     for(int y=0;y<H;y++){
         auto *row=out.data()+w*y;
         for(int x=-pad;x<320+pad;x++){
@@ -198,7 +203,13 @@ void sized(const uint32_t *in, std::vector<uint32_t> &out, int w) {
                 continue;
             }
             if (!ext_margin(view, x + pad)) {
-                row[x + pad] = in[320 * y + x];
+                if (!plain) {
+                    row[x + pad] = in[320 * y + x];
+                    continue;
+                }
+                const int n = view.right - pad - x;
+                std::copy_n(in + 320 * y + x, n, row + x + pad);
+                x += n - 1;
                 continue;
             }
             const auto live = edge.rgb[y][x & 511];

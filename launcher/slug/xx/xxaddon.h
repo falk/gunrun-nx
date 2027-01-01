@@ -4,14 +4,18 @@
 // where the game looks for add-ons. Without it Leona is locked, as on the console. The archive reader is a template
 // argument (recomp::Archive), so this header does not depend on it.
 #pragma once
+#include <algorithm>
+#include <fstream>
 #include <optional>
+#include <utility>
 
 #include "xxlaunch.h"
 
 namespace xxlaunch {
 constexpr const char *kAddOnRow = "Leona add-on (optional)";
 constexpr const char *kAddOnWords =
-    "Lets you play as Leona. Choose your own copy of the add-on, either the Xbox 360 file or the zip it's in.";
+    "Lets you play as Leona. Put your own copy of the add-on in the roms folder, or choose it here. Either the "
+    "Xbox 360 file or the zip it's in.";
 constexpr uint64_t kAddOnMost = 8 << 20; // bytes. The real one has 57,344.
 
 // A checked add-on, ready to be installed
@@ -38,6 +42,9 @@ inline AddOn CheckAddOn(xxcopy::Bytes data) {
     }
     throw xxcopy::Error("This is a different Metal Slug XX add-on, not Leona.");
 }
+
+// There once the player took the add-on out: then it is not put back by itself.
+inline fs::path TakenOut(const Folders &folders) { return folders.player / "leona-removed.txt"; }
 
 // Reads the add-on from a file the player chose.
 template <class Archive> AddOn FindAddOn(const fs::path &file) {
@@ -86,6 +93,8 @@ inline void PutAddOn(const Folders &folders, const AddOn &add_on) {
     const fs::path target = AddOnFolder(folders) / (add_on.id + "58");
     fs::create_directories(target);
     xxcopy::WriteAll(target / "0.id", add_on.key);
+    std::error_code error;
+    fs::remove(TakenOut(folders), error);
 }
 
 // Removes only what PutAddOn made.
@@ -99,31 +108,61 @@ inline void RemoveAddOn(const Folders &folders) {
         // This only works if the folder is empty now, so nothing else gets lost.
         fs::remove(folder, ignored);
     }
+    fs::create_directories(folders.player, error);
+    std::ofstream(TakenOut(folders)) << "The player removed the Leona add-on in the launcher.\n";
 }
 
-// Looks for an add-on beside the game's file. The launcher offers it, but never adds it by itself.
-template <class Archive> std::optional<fs::path> AddOnBeside(const fs::path &game) {
-    std::error_code error;
-    std::vector<fs::path> all;
-    for (const auto &entry : fs::directory_iterator(game.parent_path(), error)) {
-        std::error_code ignored;
-        if (!entry.is_regular_file(ignored) || entry.path() == game || entry.file_size(ignored) < 0x800 ||
-            entry.file_size(ignored) > kAddOnMost)
-            continue;
-        auto extension = entry.path().extension().string();
-        for (char &letter : extension) letter = char(std::tolower(static_cast<unsigned char>(letter)));
-        if (extension.empty() || extension == ".zip" || extension == ".7z" || extension == ".rar")
-            all.push_back(entry.path());
-        if (all.size() == 100) break;
+// Looks for the add-on in these folders (beside the game's file, GunRun's roms folder) and in the folders in them, as a
+// console's file lies two or three deep in a copied drive. Files that may be it by their name come first.
+template <class Archive>
+std::optional<fs::path> LookForAddOn(const fs::path &game, const std::vector<fs::path> &folders) {
+    constexpr int kFiles = 100, kLooked = 2000;
+    std::vector<std::pair<int, fs::path>> all;
+    int looked = 0;
+    for (const auto &folder : folders) {
+        std::error_code error;
+        for (fs::recursive_directory_iterator entry(folder, fs::directory_options::skip_permission_denied, error), end;
+            !error && entry != end && ++looked < kLooked; entry.increment(error)) {
+            std::error_code ignored;
+            if (entry.depth() >= 3) entry.disable_recursion_pending();
+            const uint64_t size = entry->is_regular_file(ignored) ? entry->file_size(ignored) : 0;
+            if (ignored || size < 0x800 || size > kAddOnMost || entry->path() == game) continue;
+            const auto lower = [](std::string text) {
+                for (char &letter : text) letter = char(std::tolower(static_cast<unsigned char>(letter)));
+                return text;
+            };
+            const auto path = entry->path().filename().u8string();
+            const std::string name = lower(std::string(path.begin(), path.end()));
+            // The console's own file has no extension.
+            const size_t dot = name.rfind('.');
+            const std::string extension = dot == name.npos ? "" : name.substr(dot);
+            const bool archive = extension == ".zip" || extension == ".7z";
+            if (!archive && dot != name.npos) continue;
+            const bool named = !archive || name.find("leona") != name.npos || name.find("xx") != name.npos;
+            all.emplace_back(named ? 0 : entry.depth() + 1, entry->path());
+        }
     }
     std::sort(all.begin(), all.end());
+    if (all.size() > kFiles) all.resize(kFiles);
     for (const auto &file : all) {
         try {
-            FindAddOn<Archive>(file);
-            return file;
+            FindAddOn<Archive>(file.second);
+            return file.second;
         } catch (const std::exception &) {
         }
     }
     return std::nullopt;
+}
+
+// As XX starts: an add-on lying there is put in by itself, unless the player took it out before.
+template <class Archive>
+void AddByItself(const Folders &folders, const fs::path &game, const std::vector<fs::path> &places) {
+    std::error_code error;
+    if (HasAddOn(folders) || fs::exists(TakenOut(folders), error)) return;
+    try {
+        if (const auto file = LookForAddOn<Archive>(game, places)) PutAddOn(folders, FindAddOn<Archive>(*file));
+    } catch (const std::exception &) {
+        // The game starts without it, as it did before.
+    }
 }
 } // namespace xxlaunch

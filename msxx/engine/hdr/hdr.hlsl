@@ -17,7 +17,8 @@ float3 plain(float3 c) { return to2020(pow(saturate(c), 2.2)) * look.x; }
 float3 game(float3 c) {
   float3 lin = pow(saturate(c), look.w);
   float luma = dot(lin, float3(0.2126, 0.7152, 0.0722));
-  lin *= luma > 0.5 ? (curve.y + luma * curve.x / (curve.x - luma)) / luma : 1 / (1 - luma);
+  float s = saturate((luma - 0.35) / 0.65); // (subtle)
+  lin *= curve.x < 0.0 ? 1.0 + (-curve.x - 1.0) * s * s : luma > 0.5 ? (curve.y + luma * curve.x / (curve.x - luma)) / luma : 1 / (1 - luma);
   float3 nits = max(curve.z > 0 ? toWide(lin) : to2020(lin), 0) * look.y;
   float most = max(nits.r, max(nits.g, nits.b));
   return most > look.z ? nits * (look.z / most) : nits;

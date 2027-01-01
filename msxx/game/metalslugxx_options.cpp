@@ -29,10 +29,14 @@ REXCVAR_DEFINE_BOOL(pause_unfocused, false, "Options", "Pause when you switch aw
 REXCVAR_DEFINE_BOOL(esc_quits, false, "Options", "Esc closes the game");
 REXCVAR_DEFINE_BOOL(rapid_fire, false, "Options", "Rapid fire");
 REXCVAR_DEFINE_BOOL(frontal_attack, false, "Options", "Frontal attack with shoot and jump together, the game's own setting");
+REXCVAR_DEFINE_INT32(fast_forward_speed, 3, "Options", "Fast forward: so many times as fast").range(2, 8);
+REXCVAR_DEFINE_BOOL(fast_forward_sound, true, "Options", "Sound while fast forwarding");
 REXCVAR_DEFINE_INT32(game_speed, 100, "Options", "Speed in percent").range(25, 400);
-REXCVAR_DEFINE_INT32(fast_forward_key, 0, "Options", "Fast forward: Windows key code to hold, 0 = none");
-REXCVAR_DEFINE_INT32(pause_key, 0, "Options", "Pause: Windows key code, 0 = none");
-REXCVAR_DEFINE_INT32(step_key, 0, "Options", "Frame advance: Windows key code, 0 = none");
+REXCVAR_DEFINE_INT32(fast_forward_key, 9, "Options", "Fast forward: Windows key code to hold, 0 = none");
+REXCVAR_DEFINE_INT32(pause_key, 80, "Options", "Pause: Windows key code, 0 = none");
+REXCVAR_DEFINE_INT32(step_key, 79, "Options", "Frame advance: Windows key code, 0 = none");
+REXCVAR_DEFINE_INT32(screenshot_key, 123, "Options", "Screenshot: Windows key code, 0 = none");
+REXCVAR_DEFINE_INT32(debug_key, 0, "Options", "Debug menu: Windows key code, 0 = none");
 REXCVAR_DEFINE_INT32(start_mission, 0, "Options", "Mission: 1 to 7, 0 = off").range(0, 7);
 REXCVAR_DEFINE_INT32(start_area, 0, "Options", "Part of the mission: area, 0 = its beginning").range(0, 9);
 REXCVAR_DEFINE_INT32(lives, 0, "Options", "Lives at the start and after a continue, 0 = the game's own").range(0, 99);
@@ -135,7 +139,7 @@ void Cheats() {
       continue;
     }
     uint8_t& have = g_mem[place + 23];
-    if (const int want = fair ? 0 : REXCVAR_GET(lives); want && (have > lives[i] + 1 || (g_begins[i] && have))) {
+    if (const int want = fair && !metalslugxx::AttackTimed() ? 0 : REXCVAR_GET(lives); want && (have > lives[i] + 1 || (g_begins[i] && have))) {
       have = uint8_t(want);
       g_begins[i] = false;
     }
@@ -144,6 +148,11 @@ void Cheats() {
   }
 }
 
+#ifdef __ANDROID__
+constexpr bool kPhone = true;
+#else
+constexpr bool kPhone = false;
+#endif
 std::atomic<int> g_where{0};  // test: how far the step of a picture got
 void OnSwap() {
   ++g_swaps;
@@ -164,7 +173,16 @@ void OnSwap() {
   metalslugxx::ShadeStep();
   g_where = 4;
   metalslugxx::ExtrasSwap(g_swaps);
-  const int want = metalslugxx::AttackOn() ? 100 : Down(REXCVAR_GET(fast_forward_key)) || metalslugxx::FastForward() ? 300 : REXCVAR_GET(game_speed);
+  const bool fast = !metalslugxx::AttackOn() && (Down(REXCVAR_GET(fast_forward_key)) || metalslugxx::FastForward());
+  const int want = metalslugxx::AttackOn() ? 100 : fast ? REXCVAR_GET(fast_forward_speed) * 100 : REXCVAR_GET(game_speed);
+  // Sound while fast forwarding: the engine takes the sound at its usual pace however fast the game goes, so it only has to be silenced
+  static bool silent = false;
+  static std::string mute_was;
+  if (const bool quiet = fast && !REXCVAR_GET(fast_forward_sound); quiet != silent) {
+    silent = quiet;
+    if (quiet) mute_was = rex::cvar::GetFlagByName("audio_mute");
+    rex::cvar::SetFlagByName("audio_mute", quiet ? "true" : mute_was);
+  }
   if (want != speed) {
     speed = want;
     rex::chrono::Clock::set_guest_time_scalar(speed / 100.0);
@@ -172,15 +190,18 @@ void OnSwap() {
   msxx_fps_pace(speed);
   g_where = 5;
   for (;;) {
-    const bool pause = Down(REXCVAR_GET(pause_key)), step = !metalslugxx::AttackOn() && Down(REXCVAR_GET(step_key));
-    if (pause && !pause_was) paused = !paused;
+    const bool pause = !metalslugxx::AttackTimed() && Down(REXCVAR_GET(pause_key)), step = !metalslugxx::AttackOn() && Down(REXCVAR_GET(step_key));
+    if (pause && !pause_was && !metalslugxx::Advancing()) paused = !paused;  // (P ends Frame advance itself)
     bool one = step && !step_was, next = false;
     const bool advance = metalslugxx::AdvanceHolds(next);
     one |= next;
     pause_was = pause;
     step_was = step;
     const bool menu = metalslugxx::MenuStep();
-    const bool hold = menu || paused || advance || metalslugxx::CountdownHolds() || (REXCVAR_GET(pause_unfocused) && rex::options::away);
+    const bool hold = menu || paused || advance || metalslugxx::CountdownHolds() || ((kPhone || REXCVAR_GET(pause_unfocused)) && rex::options::away);
+#ifdef __ANDROID__
+    metalslugxx::TellTools(!metalslugxx::AttackOn() && rex::cvar::GetFlagByName("fast_forward") == "true", paused || advance);
+#endif
     if (rex::options::held.exchange(hold) != hold) {
       REXLOG_INFO("options: {}", hold ? "paused" : "goes on");
       if (hold) {  // the pads must not go on shaking; the game asks again with its next step
@@ -227,7 +248,10 @@ extern "C" REX_FUNC(sub_8224A4C8) {
   const int mission = attack ? 0 : REXCVAR_GET(start_mission);
   // The attract demos are "normal games" too, with FF here: moved to another mission their recording makes the game hang.
   const bool own = (g_mem[kStart] == 1 || g_mem[kStart] == 7) && g_mem[kStart + 4] != 0xFF;  // 7 = two players
-  if (attack && own && g_mem[kStart] == 1) g_mem[kStart + 5] = g_mem[kStart + 7] = 0;  // always from Mission 1
+  if (attack && own && g_mem[kStart] == 1) {  // always from Mission 1, but for a Boss Rush against one boss
+    g_mem[kStart + 5] = uint8_t(std::max(metalslugxx::AttackOnly() - 1, 0));
+    g_mem[kStart + 7] = 0;
+  }
   g_begins[0] = own;
   g_begins[1] = own && g_mem[kStart] == 7;
   msxx_select_done();
@@ -242,6 +266,15 @@ extern "C" REX_FUNC(sub_8224A4C8) {
     }
   }
   __imp__sub_8224A4C8(ctx, base);
+}
+
+// A part of a mission is loaded, the one in 82D744AE. In a Boss Rush every mission begins at its boss
+extern "C" REX_FUNC(__imp__sub_82248D10);
+extern "C" REX_FUNC(sub_82248D10) {
+  constexpr uint32_t kMission = 0x82D29B77, kArea = 0x82D744AE;
+  constexpr uint8_t kBoss[] = {3, 3, 3, 3, 8, 6, 3};
+  if (metalslugxx::AttackRush() && g_mem[kStart] == 1 && g_mem[kMission] < 7 && g_mem[kArea] < kBoss[g_mem[kMission]]) g_mem[kArea] = kBoss[g_mem[kMission]];
+  __imp__sub_82248D10(ctx, base);
 }
 
 // A player begins a life: the game has just given the pistol; the chosen weapon comes the way an item gives it.

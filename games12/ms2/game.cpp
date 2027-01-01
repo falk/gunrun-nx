@@ -24,6 +24,7 @@
 #include "../../shared/training/nc/runtime/native68k.h"
 #include "../../shared/training/nc/runtime/runngun.h"
 #include "songs.h"
+#include "../../shared/slug_boss_neo.h"
 
 #include <algorithm>
 #include <iterator>
@@ -80,6 +81,25 @@ namespace {
     }
     uint32_t RomLong(const Board &b, uint32_t address) {
         return static_cast<uint32_t>(static_cast<uint16_t>(RomWord(b, address))) << 16 | static_cast<uint16_t>(RomWord(b, address + 2));
+    }
+
+    // The makers' debug menu has read the presses (D0). In 2 Turbo the paused game doesn't wait for the picture: it comes by
+    // about 160 times a frame, and a button that is held repeats dozens of times. There a button counts once, and again
+    // every 12 frames while it is held; in 2 the presses are never on two frames in a row, and stay as they are
+    constexpr uint32_t kMenuReadPc = 0x07A4B8;
+    bool MenuRead(M68K &c) {
+        static uint32_t seen = 0, taken = 0;
+        const uint32_t now = static_cast<uint32_t>(static_cast<Board &>(c.bus).frame);
+        if (!(c.d[0] & 0xFF)) {
+            return false;
+        }
+        if (now - seen < 2 && now - taken < 12) {
+            c.d[0] &= ~0xFFu;
+        } else {
+            taken = now;
+        }
+        seen = now;
+        return false;
     }
 
     bool FirstMission(M68K &c) {
@@ -280,11 +300,7 @@ namespace {
         return false;
     }
     bool AsksForVehicle(const Board &b, int side) {
-        uint32_t &word = const_cast<Board &>(b).featureWords[60];
-        const uint32_t bit = side ? 2 : 1, was = word & bit,
-                       held = (Byte(b, side ? 0x10FD9C : 0x10FD96) & 0x80) ? bit : 0;
-        word = (word & ~bit) | held;
-        return Playing(b, side) && held && !was;
+        return Playing(b, side) && (Byte(b, side ? 0x10FD9C : 0x10FD96) & 0x80) != 0;
     }
     void CallVehicle(Board &b, int side) {
         if (Word(b, kVehicle[side]) == 0 && !SlugAbout(b)) {
@@ -521,6 +537,7 @@ namespace {
     runngun::Facts Facts() {
         runngun::Facts f;
         f.stages = {"Mission 1", "Mission 2", "Mission 3", "Mission 4", "Mission 5", "Final Mission"};
+        f.bosses = slugboss::BossNames('2');
         f.start = [](Board &) {
             static bool added = false;
             if (!added) {
@@ -538,6 +555,7 @@ namespace {
                 AddHook(kBringInPc, "brought in", BringIn);
                 AddHook(kPartOverPc, "part over", PartOver);
                 AddHook(kMapWaitsPc, "map waits", MapWaits);
+                AddHook(kMenuReadPc, "makers' menu", MenuRead);
             }
         };
         f.stage = CurrentStage;
@@ -558,6 +576,7 @@ namespace {
         f.atPoint = AtPlace;
         f.vehicle = "Slug";
         f.vehicleButton = "D";
+        f.makers = '2';
         f.asks = AsksForVehicle;
         f.callVehicle = CallVehicle;
         f.score = Score;

@@ -594,6 +594,7 @@ bool Updater::do_check() {
         std::lock_guard<std::mutex> lock(mutex_);
         status_.version = best_version;
         status_.notes_url = (*best)["html_url"].text;
+        status_.notes = (*best)["body"].text;
     }
     if (int code = fetch_text(best_manifest, text);
         code != 0 || !parse_manifest(text, next_) || next_.archive.empty() || compare_versions(next_.version, best_version) != 0) {

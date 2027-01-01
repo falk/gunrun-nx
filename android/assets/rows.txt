@@ -1,0 +1,723 @@
+game	mslug
+row	difficulty	Game	0	0	Difficulty	How hard the game is. 1 is the easiest and 8 the hardest. The arcade used 4.	4 (normal)|1 (easiest)|2|3|5|6|7|8 (hardest)				
+row	lives	Game	0	0	Lives	More lives let you last longer before you have to continue. The arcade gave you 3.	3 (normal)|1|2|4|5|6|7|8|9				
+row	continues	Game	0	0	Continues	Lets you play on after a Game Over. Turn it off if you want a Game Over to be the end.	On|Off				
+row	speed	Game	0	0	Speed	Optimized gets rid of most of the original slowdown, so big fights run smoothly. It runs the Neo Geo's CPU at 200%. Arcade keeps the slowdown. We recommend Optimized.	Optimized|Arcade				
+row	blood	Game	0	0	Blood	Choose red or white blood. Japan's arcades had red, most other countries got white.	Red|White				
+row	vulcan_fix	Game	0	0	Vulcan Fix	Makes a Slug's Vulcan easier to aim. Hold fire to lock its angle and keep shooting while you move. Let go to turn it again. The arcade didn't have this.					
+row	play_time	Game	1	0	Time limit	Gives you more time on the clock. The arcade gave you 60.	60 (normal)|70|80|90				
+row	coins	Game	1	0	Free play	Play without putting in coins. With it off, you need a coin before you can start, like in the arcade. On a gamepad, choose a button for Coin under Controls first.	On|Off				
+row	system_mode	Game	1	0	Machine	Play the arcade machine, or the home console version with its own options screen and a set number of credits. Difficulty and Lives here only change the arcade. Each has its own saves.	Arcade (MVS)|Home console (AES)	mvs|aes			
+row	game_language	Game	1	0	Game language	The language you read in the game. Metal Slug 5 only has English and Japanese.	English|Japanese|Portuguese|Spanish				
+row	boot	Game	1	0	Straight to the title	Gets you into the game faster by skipping the logos.	On|Off				
+row	demo_sound	Game	1	0	Demo sound	Lets you hear the title screen and demos. Turn it off if you want them quiet.	On|Off				
+row	how_to_play	Game	1	0	How to Play	Shows the instructions when you start a game. Turn it off to get going sooner.	On|Off				
+row	show_level	Game	1	0	Show level	Shows which difficulty you're on, at the bottom of the screen. In the arcade, only the first game did.	Like the arcade|On|Off				
+row	show_credits	Game	1	0	Show credits	Shows how many coins you have left. With Free play on, you don't need it.	On|Off				
+row	shape	Display	0	0	Screen shape	Pick the one that fits your screen. 16:9 is for most TVs and monitors, 16:10 for the Steam Deck. 4:3 is the original picture.	16:9|16:10|4:3				
+row	area	Display	0	0	Play area	Full width lets you walk and shoot all the way across the wide picture. Original stops you where the original game did. 4:3 always uses Original. Each has its own saves.	Full width|Original				
+row	shader	Display	0	0	Shader	Makes the picture look like an old arcade monitor or TV. CRT Royale looks the most real but is the slowest. CRT Light is good for slow computers. Scanlines adds only the lines. xBRZ and ScaleFX smooth out the pixels instead. You can also use your own presets, from the shaders folder.	Off|CRT Geom|CRT Lottes|CRT Royale|CRT Guest|CRT Light|CRT Newpixie|Scanlines: light|Scanlines: strong|Scanlines: OSSC|Scanlines: dark|Sharp bilinear|Bilinear|Bicubic|xBRZ|ScaleFX|Your own	off|crt|crt-lottes|crt-royale|crt-guest|crt-light|crt-newpixie|scanlines-light|scanlines-strong|scanlines-ossc|scanlines-dark|sharp-bilinear|bilinear|bicubic|xbrz|scalefx|your-own	off|crt|crt-lottes|crt-royale|crt-guest|crt-light|scanlines-light|scanlines-strong|scanlines-ossc|scanlines-dark|xbrz|scalefx|your-own|crt-newpixie|sharp-bilinear|bilinear|bicubic		
+row	fps60	Display	0	0	60fps	Makes everything move more smoothly. The game itself plays the same. It adds a little input lag, and you may see glitches. Turns the options under Less input lag off.	Off|On				
+row	boss_health	Display	0	0	Boss health bar	Shows you how close a boss is to dying, with its name, at the top of the screen.	Off|On				
+row	screen_flashes	Display	0	0	Screen flashes	Turn this off if bright flashes bother your eyes. Small ones, like on enemies you hit, stay.	On|Off				
+row	picture	Display	1	0	Picture size	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.	Normal|Stretch to fill|Integer scale			integer_scale	
+row	overscan	Display	1	0	Overscan	Full shows 8 extra pixels at each side that arcade monitors usually hid. Some games have rough edges there, and Metal Slug 5 can flicker black.	Cropped (304x224)|Full (320x224)				shape=0,1
+row	hdr	Display	1	0	HDR	Gives you brighter highlights if you have an HDR screen. It looks best with a CRT shader. Set the brightness in the game's menu, under Display, Advanced.	Off|Subtle|Strong	off|subtle|strong	off|strong|subtle		
+row	input_lag	Display	1	0	Input lag readout	Shows you how long it takes until a button press is on the picture. Your screen adds a little on top of that.	Off|On				
+row	volume	Audio	0	0	Volume	Turns the whole game up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	music_volume	Audio	0	0	Music volume	Turns the music up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	effects_volume	Audio	0	0	Effects volume	Turns the sound effects and voices up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	custom_soundtrack	Audio	0	0	Custom soundtrack	Lets you play with your own music. Put Ogg, MP3, FLAC or WAV files in the game's soundtrack folder. Give a file the name of a song to replace that song (songs.txt there lists them). Any other music plays one file after another.	On|On, shuffled|Off				
+row	sound_filter	Audio	1	0	Sound filter	Turn this on if the sound is harsh on headphones or good speakers. Softer takes off more than Soft.	Off|Soft|Softer				
+row	rapid_fire	Controls	0	0	Rapid fire	Hold the shoot button instead of tapping it. In a Slug, Vulcan Fix comes first: with it on, holding still locks the angle.	Off|On				
+row	slug_attack	Controls	0	0	Slug attack	The button that makes your Slug charge and blow up. Pick D if jumping with Rapid fire on sets it off by accident: Shoot and Jump together no longer do it then. D is V on the keyboard and Y on a gamepad, unless you changed it.	Shoot + Jump|D				
+row	rumble	Controls	0	0	Controller rumble	Lets you feel it in your controller when you fire and when you get hit.	Off|On				
+row	run_ahead	Controls	1	0	Skip the game's delay	Shows your button presses sooner, by skipping the few frames the game takes to react. It plays the same. It needs a fast PC, even more so with 2 or more frames. Auto uses as many as your PC can handle, up to 3. Turns 60fps off.	Off|Auto|1 frame|2 frames|3 frames|4 frames	off|auto|1|2|3|4	off|1|2|3|4		
+row	early_frame	Controls	1	0	Answer mid-frame	Shows your button presses about 8 ms sooner. It uses a bit more of your processor, and does nothing while Rapid fire is on. Turns 60fps off.	Off|On				
+row	one_frame_less	Controls	1	0	Show it a frame sooner	Shows everything 17 ms sooner than the arcade machine did. It needs a fast PC, and turns itself off for a while if the picture can't keep up. Turns 60fps off.	Off|On				
+row	autosave	System	0	0	Autosave	Saves for you at the start of each mission, so you can always go back to it. Load it from the launcher's Saves page. It never touches your own saves.	On|Off				
+row	practice_point	Training	0	1	Practice point	Lets you practice the same part again and again. Mark a spot with the \ key or the right shoulder button, and go back to it with Backspace or the left shoulder. Replay (the ] key, or click the right stick) shows your last try and hands you the controls when it ends.					
+row	rewind	Training	0	1	Rewind	Made a mistake? Hold R or the left trigger to go back, up to 90 seconds. Let go to play on from there.					
+row	fast_forward	Training	0	1	Fast forward	Hold Tab or the right trigger to hurry through a part you want to skip. The number is how much faster it goes, if your computer can keep up.	Off|2x|3x|4x|6x|8x			fast_forward_speed:1,2,3,0,4	
+row	input_display	Training	0	1	Input display	Shows which buttons you press, in the corner of the picture. Handy for practice and for videos.					
+row	hit_boxes	Training	0	1	Show hit boxes	Shows you exactly what can hit what, with boxes over the picture.					
+row	rewind_countdown	Training	1	1	Countdown after rewind	Gives you a moment to get ready when you let go of rewind.	Off|1 second|3 seconds|5 seconds				rewind=0
+row	fast_forward_sound	Training	1	1	Sound in fast forward and rewind	Lets you hear the game while you fast forward or rewind.					fast_forward=0;rewind=0
+row	debug_info	Training	1	1	Show game info	Shows numbers like positions over the picture.					
+row	start_weapon	Cheats	0	1	First weapon	Start every life with the weapon you pick.	The game's|Rocket Launcher|Flame Shot|Shotgun|Heavy Machine Gun				
+row	infinite_ammo	Cheats	0	1	Infinite ammo	Keep your special weapon for as long as you like. It never runs out.					
+row	call_vehicle	Cheats	0	1	Call the Slug	Get a Slug whenever there isn't one around. Press D, which is V on the keyboard and Y on a gamepad unless you changed it.					
+row	invincible	Cheats	0	1	Invincibility	Nothing can hurt you.					
+row	infinite_health	Cheats	0	1	Infinite vehicle armor	Your vehicle never breaks down, however often it gets hit.					
+row	infinite_lives	Cheats	0	1	Infinite lives	You never run out of lives.					
+row	infinite_bombs	Cheats	0	1	Infinite grenades	Grenades and cannon shells refill as you use them.					
+row	infinite_time	Cheats	0	1	Infinite time	Take as long as you like. The clock never runs down.					
+row	integer_scale		0	0	Picture size	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.					
+row	fast_forward_speed		0	1	Fast forward speed	How fast the game runs while you hold fast forward. If your computer can't keep up, it goes as fast as it can. Only matters if Fast forward is on.	6x|2x|3x|4x|8x				
+mission	Villeneuve Mt. System	Beach wreck|Stilt houses|Shipwreck
+mission	Ronbertburg City	Harbor bridge|Bridge restaurant|Rooftops
+mission	Käthehirt Valley	Metal door|Rebel base|Tank depot
+mission	Ridge 256	Mansion|Canyon|Gun hills
+mission	Gerhardt City	Old street|Parked cars|Night street
+mission	Straits of Traven	Steel bridge|Broken bridge|Rocky base
+boss	4
+bosses	Tetsuyuki|Hairbuster Riberts|Tani Oh|Shoe & Karn|Iron Nokana|Hi-Do
+game	mslug2
+row	difficulty	Game	0	0	Difficulty	How hard the game is. 1 is the easiest and 8 the hardest. The arcade used 4.	4 (normal)|1 (easiest)|2|3|5|6|7|8 (hardest)				
+row	lives	Game	0	0	Lives	More lives let you last longer before you have to continue. The arcade gave you 3.	3 (normal)|1|2|4|5|6|7|8|9				
+row	continues	Game	0	0	Continues	Lets you play on after a Game Over. Turn it off if you want a Game Over to be the end.	On|Off				
+row	speed	Game	0	0	Speed	Optimized gets rid of most of the original slowdown, so big fights run smoothly. It runs the Neo Geo's CPU at 200%. Arcade keeps the slowdown. We recommend Optimized.	Optimized|Arcade				
+row	blood	Game	0	0	Blood	Choose red or white blood. Japan's arcades had red, most other countries got white.	Red|White				
+row	vulcan_fix	Game	0	0	Vulcan Fix	Makes a Slug's Vulcan easier to aim. Hold fire to lock its angle and keep shooting while you move. Let go to turn it again. The arcade didn't have this.					
+row	play_time	Game	1	0	Time limit	Gives you more time on the clock. The arcade gave you 60.	60 (normal)|70|80|90				
+row	coins	Game	1	0	Free play	Play without putting in coins. With it off, you need a coin before you can start, like in the arcade. On a gamepad, choose a button for Coin under Controls first.	On|Off				
+row	system_mode	Game	1	0	Machine	Play the arcade machine, or the home console version with its own options screen and a set number of credits. Difficulty and Lives here only change the arcade. Each has its own saves.	Arcade (MVS)|Home console (AES)	mvs|aes			
+row	game_language	Game	1	0	Game language	The language you read in the game. Metal Slug 5 only has English and Japanese.	English|Japanese|Portuguese|Spanish				
+row	boot	Game	1	0	Straight to the title	Gets you into the game faster by skipping the logos.	On|Off				
+row	demo_sound	Game	1	0	Demo sound	Lets you hear the title screen and demos. Turn it off if you want them quiet.	On|Off				
+row	how_to_play	Game	1	0	How to Play	Shows the instructions when you start a game. Turn it off to get going sooner.	On|Off				
+row	show_level	Game	1	0	Show level	Shows which difficulty you're on, at the bottom of the screen. In the arcade, only the first game did.	Like the arcade|On|Off				
+row	show_credits	Game	1	0	Show credits	Shows how many coins you have left. With Free play on, you don't need it.	On|Off				
+row	shape	Display	0	0	Screen shape	Pick the one that fits your screen. 16:9 is for most TVs and monitors, 16:10 for the Steam Deck. 4:3 is the original picture.	16:9|16:10|4:3				
+row	area	Display	0	0	Play area	Full width lets you walk and shoot all the way across the wide picture. Original stops you where the original game did. 4:3 always uses Original. Each has its own saves.	Full width|Original				
+row	shader	Display	0	0	Shader	Makes the picture look like an old arcade monitor or TV. CRT Royale looks the most real but is the slowest. CRT Light is good for slow computers. Scanlines adds only the lines. xBRZ and ScaleFX smooth out the pixels instead. You can also use your own presets, from the shaders folder.	Off|CRT Geom|CRT Lottes|CRT Royale|CRT Guest|CRT Light|CRT Newpixie|Scanlines: light|Scanlines: strong|Scanlines: OSSC|Scanlines: dark|Sharp bilinear|Bilinear|Bicubic|xBRZ|ScaleFX|Your own	off|crt|crt-lottes|crt-royale|crt-guest|crt-light|crt-newpixie|scanlines-light|scanlines-strong|scanlines-ossc|scanlines-dark|sharp-bilinear|bilinear|bicubic|xbrz|scalefx|your-own	off|crt|crt-lottes|crt-royale|crt-guest|crt-light|scanlines-light|scanlines-strong|scanlines-ossc|scanlines-dark|xbrz|scalefx|your-own|crt-newpixie|sharp-bilinear|bilinear|bicubic		
+row	fps60	Display	0	0	60fps	Makes everything move more smoothly. The game itself plays the same. It adds a little input lag, and you may see glitches. Turns the options under Less input lag off.	Off|On				
+row	boss_health	Display	0	0	Boss health bar	Shows you how close a boss is to dying, with its name, at the top of the screen.	Off|On				
+row	screen_flashes	Display	0	0	Screen flashes	Turn this off if bright flashes bother your eyes. Small ones, like on enemies you hit, stay.	On|Off				
+row	picture	Display	1	0	Picture size	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.	Normal|Stretch to fill|Integer scale			integer_scale	
+row	overscan	Display	1	0	Overscan	Full shows 8 extra pixels at each side that arcade monitors usually hid. Some games have rough edges there, and Metal Slug 5 can flicker black.	Cropped (304x224)|Full (320x224)				shape=0,1
+row	hdr	Display	1	0	HDR	Gives you brighter highlights if you have an HDR screen. It looks best with a CRT shader. Set the brightness in the game's menu, under Display, Advanced.	Off|Subtle|Strong	off|subtle|strong	off|strong|subtle		
+row	input_lag	Display	1	0	Input lag readout	Shows you how long it takes until a button press is on the picture. Your screen adds a little on top of that.	Off|On				
+row	volume	Audio	0	0	Volume	Turns the whole game up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	music_volume	Audio	0	0	Music volume	Turns the music up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	effects_volume	Audio	0	0	Effects volume	Turns the sound effects and voices up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	custom_soundtrack	Audio	0	0	Custom soundtrack	Lets you play with your own music. Put Ogg, MP3, FLAC or WAV files in the game's soundtrack folder. Give a file the name of a song to replace that song (songs.txt there lists them). Any other music plays one file after another.	On|On, shuffled|Off				
+row	sound_filter	Audio	1	0	Sound filter	Turn this on if the sound is harsh on headphones or good speakers. Softer takes off more than Soft.	Off|Soft|Softer				
+row	rapid_fire	Controls	0	0	Rapid fire	Hold the shoot button instead of tapping it. In a Slug, Vulcan Fix comes first: with it on, holding still locks the angle.	Off|On				
+row	slug_attack	Controls	0	0	Slug attack	The button that makes your Slug charge and blow up. Pick D if jumping with Rapid fire on sets it off by accident: Shoot and Jump together no longer do it then. D is V on the keyboard and Y on a gamepad, unless you changed it.	Shoot + Jump|D				
+row	rumble	Controls	0	0	Controller rumble	Lets you feel it in your controller when you fire and when you get hit.	Off|On				
+row	run_ahead	Controls	1	0	Skip the game's delay	Shows your button presses sooner, by skipping the few frames the game takes to react. It plays the same. It needs a fast PC, even more so with 2 or more frames. Auto uses as many as your PC can handle, up to 3. Turns 60fps off.	Off|Auto|1 frame|2 frames|3 frames|4 frames	off|auto|1|2|3|4	off|1|2|3|4		
+row	early_frame	Controls	1	0	Answer mid-frame	Shows your button presses about 8 ms sooner. It uses a bit more of your processor, and does nothing while Rapid fire is on. Turns 60fps off.	Off|On				
+row	one_frame_less	Controls	1	0	Show it a frame sooner	Shows everything 17 ms sooner than the arcade machine did. It needs a fast PC, and turns itself off for a while if the picture can't keep up. Turns 60fps off.	Off|On				
+row	autosave	System	0	0	Autosave	Saves for you at the start of each mission, so you can always go back to it. Load it from the launcher's Saves page. It never touches your own saves.	On|Off				
+row	practice_point	Training	0	1	Practice point	Lets you practice the same part again and again. Mark a spot with the \ key or the right shoulder button, and go back to it with Backspace or the left shoulder. Replay (the ] key, or click the right stick) shows your last try and hands you the controls when it ends.					
+row	rewind	Training	0	1	Rewind	Made a mistake? Hold R or the left trigger to go back, up to 90 seconds. Let go to play on from there.					
+row	fast_forward	Training	0	1	Fast forward	Hold Tab or the right trigger to hurry through a part you want to skip. The number is how much faster it goes, if your computer can keep up.	Off|2x|3x|4x|6x|8x			fast_forward_speed:1,2,3,0,4	
+row	input_display	Training	0	1	Input display	Shows which buttons you press, in the corner of the picture. Handy for practice and for videos.					
+row	hit_boxes	Training	0	1	Show hit boxes	Shows you exactly what can hit what, with boxes over the picture.					
+row	rewind_countdown	Training	1	1	Countdown after rewind	Gives you a moment to get ready when you let go of rewind.	Off|1 second|3 seconds|5 seconds				rewind=0
+row	fast_forward_sound	Training	1	1	Sound in fast forward and rewind	Lets you hear the game while you fast forward or rewind.					fast_forward=0;rewind=0
+row	debug_info	Training	1	1	Show game info	Shows numbers like positions over the picture.					
+row	debug_ground	Training	1	1	Show ground lines	Draws the ground as lines. They show up once the picture moves.					
+row	debug_destroy	Training	1	1	D destroys all enemies	Press D to destroy every enemy on the screen. D is V on the keyboard and Y on a gamepad, unless you changed it.					
+row	debug_menu	Training	1	1	Enable debug page	Lets you open the makers' debug menu in the game, under Esc > Training > Advanced > Debug. It's mostly in Japanese, and things can break. Autosave turns off once you've opened it, until you restart the game.					
+row	start_weapon	Cheats	0	1	First weapon	Start every life with the weapon you pick.	The game's|Shotgun|Rocket Launcher|Flame Shot|Heavy Machine Gun|Laser Gun				
+row	infinite_ammo	Cheats	0	1	Infinite ammo	Keep your special weapon for as long as you like. It never runs out.					
+row	call_vehicle	Cheats	0	1	Call the Slug	Get a Slug whenever there isn't one around. Press D, which is V on the keyboard and Y on a gamepad unless you changed it.					
+row	invincible	Cheats	0	1	Invincibility	Nothing can hurt you.					
+row	infinite_health	Cheats	0	1	Infinite vehicle armor	Your vehicle never breaks down, however often it gets hit.					
+row	infinite_lives	Cheats	0	1	Infinite lives	You never run out of lives.					
+row	infinite_bombs	Cheats	0	1	Infinite grenades	Grenades and cannon shells refill as you use them.					
+row	infinite_time	Cheats	0	1	Infinite time	Take as long as you like. The clock never runs down.					
+row	integer_scale		0	0	Picture size	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.					
+row	fast_forward_speed		0	1	Fast forward speed	How fast the game runs while you hold fast forward. If your computer can't keep up, it goes as fast as it can. Only matters if Fast forward is on.	6x|2x|3x|4x|8x				
+mission	Ajirabia	Market|Old town|Helicopters
+mission	Ajirabian Ruins	Mummy ruins|Deeper ruins|Tomb
+mission	Rebel Supply Train	Tanks on the train|Night train|Jets
+mission	Sleepy Port	Downtown|Dry creek|Shanty town
+mission	New Godokin City	Rooftops|Subway tunnel|Mutant sewers
+mission	Siberia	Front gate|Rebel base|Deep in the base
+boss	4
+bosses	The Keesi II|Aeshi Nero|Dragon Nosuke|Big Shiee|Hozmi|Dai-Manji, Rugname
+game	mslugx
+row	difficulty	Game	0	0	Difficulty	How hard the game is. 1 is the easiest and 8 the hardest. The arcade used 4.	4 (normal)|1 (easiest)|2|3|5|6|7|8 (hardest)				
+row	lives	Game	0	0	Lives	More lives let you last longer before you have to continue. The arcade gave you 3.	3 (normal)|1|2|4|5|6|7|8|9				
+row	continues	Game	0	0	Continues	Lets you play on after a Game Over. Turn it off if you want a Game Over to be the end.	On|Off				
+row	speed	Game	0	0	Speed	Optimized gets rid of most of the original slowdown, so big fights run smoothly. It runs the Neo Geo's CPU at 200%. Arcade keeps the slowdown. We recommend Optimized.	Optimized|Arcade				
+row	blood	Game	0	0	Blood	Choose red or white blood. Japan's arcades had red, most other countries got white.	Red|White				
+row	vulcan_fix	Game	0	0	Vulcan Fix	Makes a Slug's Vulcan easier to aim. Hold fire to lock its angle and keep shooting while you move. Let go to turn it again. The arcade didn't have this.					
+row	play_time	Game	1	0	Time limit	Gives you more time on the clock. The arcade gave you 60.	60 (normal)|70|80|90				
+row	coins	Game	1	0	Free play	Play without putting in coins. With it off, you need a coin before you can start, like in the arcade. On a gamepad, choose a button for Coin under Controls first.	On|Off				
+row	system_mode	Game	1	0	Machine	Play the arcade machine, or the home console version with its own options screen and a set number of credits. Difficulty and Lives here only change the arcade. Each has its own saves.	Arcade (MVS)|Home console (AES)	mvs|aes			
+row	game_language	Game	1	0	Game language	The language you read in the game. Metal Slug 5 only has English and Japanese.	English|Japanese|Portuguese|Spanish				
+row	boot	Game	1	0	Straight to the title	Gets you into the game faster by skipping the logos.	On|Off				
+row	demo_sound	Game	1	0	Demo sound	Lets you hear the title screen and demos. Turn it off if you want them quiet.	On|Off				
+row	how_to_play	Game	1	0	How to Play	Shows the instructions when you start a game. Turn it off to get going sooner.	On|Off				
+row	show_level	Game	1	0	Show level	Shows which difficulty you're on, at the bottom of the screen. In the arcade, only the first game did.	Like the arcade|On|Off				
+row	show_credits	Game	1	0	Show credits	Shows how many coins you have left. With Free play on, you don't need it.	On|Off				
+row	shape	Display	0	0	Screen shape	Pick the one that fits your screen. 16:9 is for most TVs and monitors, 16:10 for the Steam Deck. 4:3 is the original picture.	16:9|16:10|4:3				
+row	area	Display	0	0	Play area	Full width lets you walk and shoot all the way across the wide picture. Original stops you where the original game did. 4:3 always uses Original. Each has its own saves.	Full width|Original				
+row	shader	Display	0	0	Shader	Makes the picture look like an old arcade monitor or TV. CRT Royale looks the most real but is the slowest. CRT Light is good for slow computers. Scanlines adds only the lines. xBRZ and ScaleFX smooth out the pixels instead. You can also use your own presets, from the shaders folder.	Off|CRT Geom|CRT Lottes|CRT Royale|CRT Guest|CRT Light|CRT Newpixie|Scanlines: light|Scanlines: strong|Scanlines: OSSC|Scanlines: dark|Sharp bilinear|Bilinear|Bicubic|xBRZ|ScaleFX|Your own	off|crt|crt-lottes|crt-royale|crt-guest|crt-light|crt-newpixie|scanlines-light|scanlines-strong|scanlines-ossc|scanlines-dark|sharp-bilinear|bilinear|bicubic|xbrz|scalefx|your-own	off|crt|crt-lottes|crt-royale|crt-guest|crt-light|scanlines-light|scanlines-strong|scanlines-ossc|scanlines-dark|xbrz|scalefx|your-own|crt-newpixie|sharp-bilinear|bilinear|bicubic		
+row	fps60	Display	0	0	60fps	Makes everything move more smoothly. The game itself plays the same. It adds a little input lag, and you may see glitches. Turns the options under Less input lag off.	Off|On				
+row	boss_health	Display	0	0	Boss health bar	Shows you how close a boss is to dying, with its name, at the top of the screen.	Off|On				
+row	screen_flashes	Display	0	0	Screen flashes	Turn this off if bright flashes bother your eyes. Small ones, like on enemies you hit, stay.	On|Off				
+row	picture	Display	1	0	Picture size	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.	Normal|Stretch to fill|Integer scale			integer_scale	
+row	overscan	Display	1	0	Overscan	Full shows 8 extra pixels at each side that arcade monitors usually hid. Some games have rough edges there, and Metal Slug 5 can flicker black.	Cropped (304x224)|Full (320x224)				shape=0,1
+row	hdr	Display	1	0	HDR	Gives you brighter highlights if you have an HDR screen. It looks best with a CRT shader. Set the brightness in the game's menu, under Display, Advanced.	Off|Subtle|Strong	off|subtle|strong	off|strong|subtle		
+row	input_lag	Display	1	0	Input lag readout	Shows you how long it takes until a button press is on the picture. Your screen adds a little on top of that.	Off|On				
+row	volume	Audio	0	0	Volume	Turns the whole game up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	music_volume	Audio	0	0	Music volume	Turns the music up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	effects_volume	Audio	0	0	Effects volume	Turns the sound effects and voices up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	custom_soundtrack	Audio	0	0	Custom soundtrack	Lets you play with your own music. Put Ogg, MP3, FLAC or WAV files in the game's soundtrack folder. Give a file the name of a song to replace that song (songs.txt there lists them). Any other music plays one file after another.	On|On, shuffled|Off				
+row	sound_filter	Audio	1	0	Sound filter	Turn this on if the sound is harsh on headphones or good speakers. Softer takes off more than Soft.	Off|Soft|Softer				
+row	rapid_fire	Controls	0	0	Rapid fire	Hold the shoot button instead of tapping it. In a Slug, Vulcan Fix comes first: with it on, holding still locks the angle.	Off|On				
+row	slug_attack	Controls	0	0	Slug attack	The button that makes your Slug charge and blow up. Pick D if jumping with Rapid fire on sets it off by accident: Shoot and Jump together no longer do it then. D is V on the keyboard and Y on a gamepad, unless you changed it.	Shoot + Jump|D				
+row	rumble	Controls	0	0	Controller rumble	Lets you feel it in your controller when you fire and when you get hit.	Off|On				
+row	run_ahead	Controls	1	0	Skip the game's delay	Shows your button presses sooner, by skipping the few frames the game takes to react. It plays the same. It needs a fast PC, even more so with 2 or more frames. Auto uses as many as your PC can handle, up to 3. Turns 60fps off.	Off|Auto|1 frame|2 frames|3 frames|4 frames	off|auto|1|2|3|4	off|1|2|3|4		
+row	early_frame	Controls	1	0	Answer mid-frame	Shows your button presses about 8 ms sooner. It uses a bit more of your processor, and does nothing while Rapid fire is on. Turns 60fps off.	Off|On				
+row	one_frame_less	Controls	1	0	Show it a frame sooner	Shows everything 17 ms sooner than the arcade machine did. It needs a fast PC, and turns itself off for a while if the picture can't keep up. Turns 60fps off.	Off|On				
+row	autosave	System	0	0	Autosave	Saves for you at the start of each mission, so you can always go back to it. Load it from the launcher's Saves page. It never touches your own saves.	On|Off				
+row	practice_point	Training	0	1	Practice point	Lets you practice the same part again and again. Mark a spot with the \ key or the right shoulder button, and go back to it with Backspace or the left shoulder. Replay (the ] key, or click the right stick) shows your last try and hands you the controls when it ends.					
+row	rewind	Training	0	1	Rewind	Made a mistake? Hold R or the left trigger to go back, up to 90 seconds. Let go to play on from there.					
+row	fast_forward	Training	0	1	Fast forward	Hold Tab or the right trigger to hurry through a part you want to skip. The number is how much faster it goes, if your computer can keep up.	Off|2x|3x|4x|6x|8x			fast_forward_speed:1,2,3,0,4	
+row	input_display	Training	0	1	Input display	Shows which buttons you press, in the corner of the picture. Handy for practice and for videos.					
+row	hit_boxes	Training	0	1	Show hit boxes	Shows you exactly what can hit what, with boxes over the picture.					
+row	rewind_countdown	Training	1	1	Countdown after rewind	Gives you a moment to get ready when you let go of rewind.	Off|1 second|3 seconds|5 seconds				rewind=0
+row	fast_forward_sound	Training	1	1	Sound in fast forward and rewind	Lets you hear the game while you fast forward or rewind.					fast_forward=0;rewind=0
+row	debug_info	Training	1	1	Show game info	Shows numbers like positions over the picture.					
+row	debug_ground	Training	1	1	Show ground lines	Draws the ground as lines. They show up once the picture moves.					
+row	debug_destroy	Training	1	1	D destroys all enemies	Press D to destroy every enemy on the screen. D is V on the keyboard and Y on a gamepad, unless you changed it.					
+row	debug_menu	Training	1	1	Enable debug page	Lets you open the makers' debug menu in the game, under Esc > Training > Advanced > Debug. It's mostly in Japanese, and things can break. Autosave turns off once you've opened it, until you restart the game.					
+row	start_weapon	Cheats	0	1	First weapon	Start every life with the weapon you pick.	The game's|Shotgun|Rocket Launcher|Flame Shot|Heavy Machine Gun|Laser Gun|Enemy Chaser|Iron Lizard|Drop Shot|Super Grenade				
+row	infinite_ammo	Cheats	0	1	Infinite ammo	Keep your special weapon for as long as you like. It never runs out.					
+row	call_vehicle	Cheats	0	1	Call the Slug	Get a Slug whenever there isn't one around. Press D, which is V on the keyboard and Y on a gamepad unless you changed it.					
+row	invincible	Cheats	0	1	Invincibility	Nothing can hurt you.					
+row	infinite_health	Cheats	0	1	Infinite vehicle armor	Your vehicle never breaks down, however often it gets hit.					
+row	infinite_lives	Cheats	0	1	Infinite lives	You never run out of lives.					
+row	infinite_bombs	Cheats	0	1	Infinite grenades	Grenades and cannon shells refill as you use them.					
+row	infinite_time	Cheats	0	1	Infinite time	Take as long as you like. The clock never runs down.					
+row	integer_scale		0	0	Picture size	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.					
+row	fast_forward_speed		0	1	Fast forward speed	How fast the game runs while you hold fast forward. If your computer can't keep up, it goes as fast as it can. Only matters if Fast forward is on.	6x|2x|3x|4x|8x				
+mission	Ajirabia	Market|Old town|Helicopters
+mission	Ajirabian Ruins	Mummy ruins|Deeper ruins|Tomb
+mission	Rebel Supply Train	Trucks on the train|Town at dusk|Jets
+mission	Sleepy Port	Downtown|Wet creek|Shanty town
+mission	New Godokin City	Main street|Subway tunnel|Mutant sewers
+mission	Siberia	Front gate|Rebel base|Deep in the base
+boss	4
+bosses	Iron Nokana MK II|Aeshi Nero|Dragon Nosuke|Big Shiee|Hozmi|Dai-Manji, Rugname
+game	mslug3
+row	difficulty	Game	0	0	Difficulty	How hard the game is. 1 is the easiest and 8 the hardest. The arcade used 4.	4 (normal)|1 (easiest)|2|3|5|6|7|8 (hardest)				
+row	lives	Game	0	0	Lives	More lives let you last longer before you have to continue. The arcade gave you 3.	3 (normal)|1|2|4|5|6|7|8|9				
+row	continues	Game	0	0	Continues	Lets you play on after a Game Over. Turn it off if you want a Game Over to be the end.	On|Off				
+row	speed	Game	0	0	Speed	Optimized gets rid of most of the original slowdown, so big fights run smoothly. It runs the Neo Geo's CPU at 200%. Arcade keeps the slowdown. We recommend Optimized.	Optimized|Arcade				
+row	blood	Game	0	0	Blood	Choose red or white blood. Japan's arcades had red, most other countries got white.	Red|White				
+row	vulcan_fix	Game	0	0	Vulcan Fix	Makes a Slug's Vulcan easier to aim. Hold fire to lock its angle and keep shooting while you move. Let go to turn it again. The arcade didn't have this.					
+row	play_time	Game	1	0	Time limit	Gives you more time on the clock. The arcade gave you 60.	60 (normal)|70|80|90				
+row	coins	Game	1	0	Free play	Play without putting in coins. With it off, you need a coin before you can start, like in the arcade. On a gamepad, choose a button for Coin under Controls first.	On|Off				
+row	system_mode	Game	1	0	Machine	Play the arcade machine, or the home console version with its own options screen and a set number of credits. Difficulty and Lives here only change the arcade. Each has its own saves.	Arcade (MVS)|Home console (AES)	mvs|aes			
+row	game_language	Game	1	0	Game language	The language you read in the game. Metal Slug 5 only has English and Japanese.	English|Japanese|Portuguese|Spanish				
+row	boot	Game	1	0	Straight to the title	Gets you into the game faster by skipping the logos.	On|Off				
+row	demo_sound	Game	1	0	Demo sound	Lets you hear the title screen and demos. Turn it off if you want them quiet.	On|Off				
+row	how_to_play	Game	1	0	How to Play	Shows the instructions when you start a game. Turn it off to get going sooner.	On|Off				
+row	show_level	Game	1	0	Show level	Shows which difficulty you're on, at the bottom of the screen. In the arcade, only the first game did.	Like the arcade|On|Off				
+row	show_credits	Game	1	0	Show credits	Shows how many coins you have left. With Free play on, you don't need it.	On|Off				
+row	shape	Display	0	0	Screen shape	Pick the one that fits your screen. 16:9 is for most TVs and monitors, 16:10 for the Steam Deck. 4:3 is the original picture.	16:9|16:10|4:3				
+row	area	Display	0	0	Play area	Full width lets you walk and shoot all the way across the wide picture. Original stops you where the original game did. 4:3 always uses Original. Each has its own saves.	Full width|Original				
+row	shader	Display	0	0	Shader	Makes the picture look like an old arcade monitor or TV. CRT Royale looks the most real but is the slowest. CRT Light is good for slow computers. Scanlines adds only the lines. xBRZ and ScaleFX smooth out the pixels instead. You can also use your own presets, from the shaders folder.	Off|CRT Geom|CRT Lottes|CRT Royale|CRT Guest|CRT Light|CRT Newpixie|Scanlines: light|Scanlines: strong|Scanlines: OSSC|Scanlines: dark|Sharp bilinear|Bilinear|Bicubic|xBRZ|ScaleFX|Your own	off|crt|crt-lottes|crt-royale|crt-guest|crt-light|crt-newpixie|scanlines-light|scanlines-strong|scanlines-ossc|scanlines-dark|sharp-bilinear|bilinear|bicubic|xbrz|scalefx|your-own	off|crt|crt-lottes|crt-royale|crt-guest|crt-light|scanlines-light|scanlines-strong|scanlines-ossc|scanlines-dark|xbrz|scalefx|your-own|crt-newpixie|sharp-bilinear|bilinear|bicubic		
+row	fps60	Display	0	0	60fps	Makes everything move more smoothly. The game itself plays the same. It adds a little input lag, and you may see glitches. Turns the options under Less input lag off.	Off|On				
+row	boss_health	Display	0	0	Boss health bar	Shows you how close a boss is to dying, with its name, at the top of the screen.	Off|On				
+row	screen_flashes	Display	0	0	Screen flashes	Turn this off if bright flashes bother your eyes. Small ones, like on enemies you hit, stay.	On|Off				
+row	picture	Display	1	0	Picture size	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.	Normal|Stretch to fill|Integer scale			integer_scale	
+row	overscan	Display	1	0	Overscan	Full shows 8 extra pixels at each side that arcade monitors usually hid. Some games have rough edges there, and Metal Slug 5 can flicker black.	Cropped (304x224)|Full (320x224)				shape=0,1
+row	hdr	Display	1	0	HDR	Gives you brighter highlights if you have an HDR screen. It looks best with a CRT shader. Set the brightness in the game's menu, under Display, Advanced.	Off|Subtle|Strong	off|subtle|strong	off|strong|subtle		
+row	input_lag	Display	1	0	Input lag readout	Shows you how long it takes until a button press is on the picture. Your screen adds a little on top of that.	Off|On				
+row	volume	Audio	0	0	Volume	Turns the whole game up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	music_volume	Audio	0	0	Music volume	Turns the music up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	effects_volume	Audio	0	0	Effects volume	Turns the sound effects and voices up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	custom_soundtrack	Audio	0	0	Custom soundtrack	Lets you play with your own music. Put Ogg, MP3, FLAC or WAV files in the game's soundtrack folder. Give a file the name of a song to replace that song (songs.txt there lists them). Any other music plays one file after another.	On|On, shuffled|Off				
+row	sound_filter	Audio	1	0	Sound filter	Turn this on if the sound is harsh on headphones or good speakers. Softer takes off more than Soft.	Off|Soft|Softer				
+row	rapid_fire	Controls	0	0	Rapid fire	Hold the shoot button instead of tapping it. In a Slug, Vulcan Fix comes first: with it on, holding still locks the angle.	Off|On				
+row	slug_attack	Controls	0	0	Slug attack	The button that makes your Slug charge and blow up. Pick D if jumping with Rapid fire on sets it off by accident: Shoot and Jump together no longer do it then. D is V on the keyboard and Y on a gamepad, unless you changed it.	Shoot + Jump|D				
+row	rumble	Controls	0	0	Controller rumble	Lets you feel it in your controller when you fire and when you get hit.	Off|On				
+row	run_ahead	Controls	1	0	Skip the game's delay	Shows your button presses sooner, by skipping the few frames the game takes to react. It plays the same. It needs a fast PC, even more so with 2 or more frames. Auto uses as many as your PC can handle, up to 3. Turns 60fps off.	Off|Auto|1 frame|2 frames|3 frames|4 frames	off|auto|1|2|3|4	off|1|2|3|4		
+row	early_frame	Controls	1	0	Answer mid-frame	Shows your button presses about 8 ms sooner. It uses a bit more of your processor, and does nothing while Rapid fire is on. Turns 60fps off.	Off|On				
+row	one_frame_less	Controls	1	0	Show it a frame sooner	Shows everything 17 ms sooner than the arcade machine did. It needs a fast PC, and turns itself off for a while if the picture can't keep up. Turns 60fps off.	Off|On				
+row	autosave	System	0	0	Autosave	Saves for you at the start of each mission, so you can always go back to it. Load it from the launcher's Saves page. It never touches your own saves.	On|Off				
+row	practice_point	Training	0	1	Practice point	Lets you practice the same part again and again. Mark a spot with the \ key or the right shoulder button, and go back to it with Backspace or the left shoulder. Replay (the ] key, or click the right stick) shows your last try and hands you the controls when it ends.					
+row	rewind	Training	0	1	Rewind	Made a mistake? Hold R or the left trigger to go back, up to 90 seconds. Let go to play on from there.					
+row	fast_forward	Training	0	1	Fast forward	Hold Tab or the right trigger to hurry through a part you want to skip. The number is how much faster it goes, if your computer can keep up.	Off|2x|3x|4x|6x|8x			fast_forward_speed:1,2,3,0,4	
+row	input_display	Training	0	1	Input display	Shows which buttons you press, in the corner of the picture. Handy for practice and for videos.					
+row	hit_boxes	Training	0	1	Show hit boxes	Shows you exactly what can hit what, with boxes over the picture.					
+row	rewind_countdown	Training	1	1	Countdown after rewind	Gives you a moment to get ready when you let go of rewind.	Off|1 second|3 seconds|5 seconds				rewind=0
+row	fast_forward_sound	Training	1	1	Sound in fast forward and rewind	Lets you hear the game while you fast forward or rewind.					fast_forward=0;rewind=0
+row	debug_info	Training	1	1	Show game info	Shows numbers like positions over the picture.					
+row	debug_ground	Training	1	1	Show ground lines	Draws the ground as lines. They show up once the picture moves.					
+row	debug_destroy	Training	1	1	D destroys all enemies	Press D to destroy every enemy on the screen. D is V on the keyboard and Y on a gamepad, unless you changed it.					
+row	debug_menu	Training	1	1	Enable debug page	Lets you open the makers' debug menu in the game, under Esc > Training > Advanced > Debug. It's mostly in Japanese, and things can break. Autosave turns off once you've opened it, until you restart the game.					
+row	start_weapon	Cheats	0	1	First weapon	Start every life with the weapon you pick.	The game's|Shotgun|Rocket Launcher|Flame Shot|Heavy Machine Gun|Laser Gun|Enemy Chaser|Iron Lizard|Drop Shot|Super Grenade|Thunder Cloud				
+row	infinite_ammo	Cheats	0	1	Infinite ammo	Keep your special weapon for as long as you like. It never runs out.					
+row	call_vehicle	Cheats	0	1	Call the Slug	Get a Slug whenever there isn't one around. Press D, which is V on the keyboard and Y on a gamepad unless you changed it.					
+row	invincible	Cheats	0	1	Invincibility	Nothing can hurt you.					
+row	infinite_health	Cheats	0	1	Infinite vehicle armor	Your vehicle never breaks down, however often it gets hit.					
+row	infinite_lives	Cheats	0	1	Infinite lives	You never run out of lives.					
+row	infinite_bombs	Cheats	0	1	Infinite grenades	Grenades and cannon shells refill as you use them.					
+row	infinite_time	Cheats	0	1	Infinite time	Take as long as you like. The clock never runs down.					
+row	integer_scale		0	0	Picture size	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.					
+row	fast_forward_speed		0	1	Fast forward speed	How fast the game runs while you hold fast forward. If your computer can't keep up, it goes as fast as it can. Only matters if Fast forward is on.	6x|2x|3x|4x|8x				
+mission	Pallas Island	Dense jungle|Underwater trench|Sunken ship
+mission	Airplane Crash Site	Snowy cliffs|Iceman cave|Research site
+mission	Rebel's Secret Factory	Underwater tunnel|The factory|The bridge
+mission	Desert Ruins	Pyramid|Old temple|Mummy cave
+mission	Rebel Spaceport	Forest|Rugname shaft|Organic hallway
+boss	4
+bosses	Huge Hermit|Monoeyes, Monoeye UFO|Jupiter King|Sol Dae Rokker|Rootmars
+game	mslug4
+row	difficulty	Game	0	0	Difficulty	How hard the game is. 1 is the easiest and 8 the hardest. The arcade used 4.	4 (normal)|1 (easiest)|2|3|5|6|7|8 (hardest)				
+row	lives	Game	0	0	Lives	More lives let you last longer before you have to continue. The arcade gave you 3.	3 (normal)|1|2|4|5|6|7|8|9				
+row	continues	Game	0	0	Continues	Lets you play on after a Game Over. Turn it off if you want a Game Over to be the end.	On|Off				
+row	speed	Game	0	0	Speed	Optimized gets rid of most of the original slowdown, so big fights run smoothly. It runs the Neo Geo's CPU at 200%. Arcade keeps the slowdown. We recommend Optimized.	Optimized|Arcade				
+row	blood	Game	0	0	Blood	Choose red or white blood. Japan's arcades had red, most other countries got white.	Red|White				
+row	vulcan_fix	Game	0	0	Vulcan Fix	Makes a Slug's Vulcan easier to aim. Hold fire to lock its angle and keep shooting while you move. Let go to turn it again. The arcade didn't have this.					
+row	play_time	Game	1	0	Time limit	Gives you more time on the clock. The arcade gave you 60.	60 (normal)|70|80|90				
+row	coins	Game	1	0	Free play	Play without putting in coins. With it off, you need a coin before you can start, like in the arcade. On a gamepad, choose a button for Coin under Controls first.	On|Off				
+row	system_mode	Game	1	0	Machine	Play the arcade machine, or the home console version with its own options screen and a set number of credits. Difficulty and Lives here only change the arcade. Each has its own saves.	Arcade (MVS)|Home console (AES)	mvs|aes			
+row	game_language	Game	1	0	Game language	The language you read in the game. Metal Slug 5 only has English and Japanese.	English|Japanese|Portuguese|Spanish				
+row	boot	Game	1	0	Straight to the title	Gets you into the game faster by skipping the logos.	On|Off				
+row	demo_sound	Game	1	0	Demo sound	Lets you hear the title screen and demos. Turn it off if you want them quiet.	On|Off				
+row	how_to_play	Game	1	0	How to Play	Shows the instructions when you start a game. Turn it off to get going sooner.	On|Off				
+row	show_level	Game	1	0	Show level	Shows which difficulty you're on, at the bottom of the screen. In the arcade, only the first game did.	Like the arcade|On|Off				
+row	show_credits	Game	1	0	Show credits	Shows how many coins you have left. With Free play on, you don't need it.	On|Off				
+row	shape	Display	0	0	Screen shape	Pick the one that fits your screen. 16:9 is for most TVs and monitors, 16:10 for the Steam Deck. 4:3 is the original picture.	16:9|16:10|4:3				
+row	area	Display	0	0	Play area	Full width lets you walk and shoot all the way across the wide picture. Original stops you where the original game did. 4:3 always uses Original. Each has its own saves.	Full width|Original				
+row	shader	Display	0	0	Shader	Makes the picture look like an old arcade monitor or TV. CRT Royale looks the most real but is the slowest. CRT Light is good for slow computers. Scanlines adds only the lines. xBRZ and ScaleFX smooth out the pixels instead. You can also use your own presets, from the shaders folder.	Off|CRT Geom|CRT Lottes|CRT Royale|CRT Guest|CRT Light|CRT Newpixie|Scanlines: light|Scanlines: strong|Scanlines: OSSC|Scanlines: dark|Sharp bilinear|Bilinear|Bicubic|xBRZ|ScaleFX|Your own	off|crt|crt-lottes|crt-royale|crt-guest|crt-light|crt-newpixie|scanlines-light|scanlines-strong|scanlines-ossc|scanlines-dark|sharp-bilinear|bilinear|bicubic|xbrz|scalefx|your-own	off|crt|crt-lottes|crt-royale|crt-guest|crt-light|scanlines-light|scanlines-strong|scanlines-ossc|scanlines-dark|xbrz|scalefx|your-own|crt-newpixie|sharp-bilinear|bilinear|bicubic		
+row	fps60	Display	0	0	60fps	Makes everything move more smoothly. The game itself plays the same. It adds a little input lag, and you may see glitches. Turns the options under Less input lag off.	Off|On				
+row	boss_health	Display	0	0	Boss health bar	Shows you how close a boss is to dying, with its name, at the top of the screen.	Off|On				
+row	screen_flashes	Display	0	0	Screen flashes	Turn this off if bright flashes bother your eyes. Small ones, like on enemies you hit, stay.	On|Off				
+row	picture	Display	1	0	Picture size	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.	Normal|Stretch to fill|Integer scale			integer_scale	
+row	overscan	Display	1	0	Overscan	Full shows 8 extra pixels at each side that arcade monitors usually hid. Some games have rough edges there, and Metal Slug 5 can flicker black.	Cropped (304x224)|Full (320x224)				shape=0,1
+row	hdr	Display	1	0	HDR	Gives you brighter highlights if you have an HDR screen. It looks best with a CRT shader. Set the brightness in the game's menu, under Display, Advanced.	Off|Subtle|Strong	off|subtle|strong	off|strong|subtle		
+row	input_lag	Display	1	0	Input lag readout	Shows you how long it takes until a button press is on the picture. Your screen adds a little on top of that.	Off|On				
+row	volume	Audio	0	0	Volume	Turns the whole game up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	music_volume	Audio	0	0	Music volume	Turns the music up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	effects_volume	Audio	0	0	Effects volume	Turns the sound effects and voices up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	custom_soundtrack	Audio	0	0	Custom soundtrack	Lets you play with your own music. Put Ogg, MP3, FLAC or WAV files in the game's soundtrack folder. Give a file the name of a song to replace that song (songs.txt there lists them). Any other music plays one file after another.	On|On, shuffled|Off				
+row	sound_filter	Audio	1	0	Sound filter	Turn this on if the sound is harsh on headphones or good speakers. Softer takes off more than Soft.	Off|Soft|Softer				
+row	rapid_fire	Controls	0	0	Rapid fire	Hold the shoot button instead of tapping it. In a Slug, Vulcan Fix comes first: with it on, holding still locks the angle.	Off|On				
+row	rumble	Controls	0	0	Controller rumble	Lets you feel it in your controller when you fire and when you get hit.	Off|On				
+row	run_ahead	Controls	1	0	Skip the game's delay	Shows your button presses sooner, by skipping the few frames the game takes to react. It plays the same. It needs a fast PC, even more so with 2 or more frames. Auto uses as many as your PC can handle, up to 3. Turns 60fps off.	Off|Auto|1 frame|2 frames|3 frames|4 frames	off|auto|1|2|3|4	off|1|2|3|4		
+row	early_frame	Controls	1	0	Answer mid-frame	Shows your button presses about 8 ms sooner. It uses a bit more of your processor, and does nothing while Rapid fire is on. Turns 60fps off.	Off|On				
+row	one_frame_less	Controls	1	0	Show it a frame sooner	Shows everything 17 ms sooner than the arcade machine did. It needs a fast PC, and turns itself off for a while if the picture can't keep up. Turns 60fps off.	Off|On				
+row	autosave	System	0	0	Autosave	Saves for you at the start of each mission, so you can always go back to it. Load it from the launcher's Saves page. It never touches your own saves.	On|Off				
+row	practice_point	Training	0	1	Practice point	Lets you practice the same part again and again. Mark a spot with the \ key or the right shoulder button, and go back to it with Backspace or the left shoulder. Replay (the ] key, or click the right stick) shows your last try and hands you the controls when it ends.					
+row	rewind	Training	0	1	Rewind	Made a mistake? Hold R or the left trigger to go back, up to 90 seconds. Let go to play on from there.					
+row	fast_forward	Training	0	1	Fast forward	Hold Tab or the right trigger to hurry through a part you want to skip. The number is how much faster it goes, if your computer can keep up.	Off|2x|3x|4x|6x|8x			fast_forward_speed:1,2,3,0,4	
+row	input_display	Training	0	1	Input display	Shows which buttons you press, in the corner of the picture. Handy for practice and for videos.					
+row	hit_boxes	Training	0	1	Show hit boxes	Shows you exactly what can hit what, with boxes over the picture.					
+row	rewind_countdown	Training	1	1	Countdown after rewind	Gives you a moment to get ready when you let go of rewind.	Off|1 second|3 seconds|5 seconds				rewind=0
+row	fast_forward_sound	Training	1	1	Sound in fast forward and rewind	Lets you hear the game while you fast forward or rewind.					fast_forward=0;rewind=0
+row	debug_info	Training	1	1	Show game info	Shows numbers like positions over the picture.					
+row	debug_ground	Training	1	1	Show ground lines	Draws the ground as lines. They show up once the picture moves.					
+row	debug_destroy	Training	1	1	D destroys all enemies	Press D to destroy every enemy on the screen. D is V on the keyboard and Y on a gamepad, unless you changed it.					
+row	debug_menu	Training	1	1	Enable debug page	Lets you open the makers' debug menu in the game, under Esc > Training > Advanced > Debug. It's mostly in Japanese, and things can break. Autosave turns off once you've opened it, until you restart the game.					
+row	start_weapon	Cheats	0	1	First weapon	Start every life with the weapon you pick.	The game's|Shotgun|Rocket Launcher|Flame Shot|Heavy Machine Gun|Laser Gun|Enemy Chaser|Iron Lizard|Drop Shot|Super Grenade|Thunder Cloud|Two Machine Guns				
+row	infinite_ammo	Cheats	0	1	Infinite ammo	Keep your special weapon for as long as you like. It never runs out.					
+row	call_vehicle	Cheats	0	1	Call the Slug	Get a Slug whenever there isn't one around. Press D, which is V on the keyboard and Y on a gamepad unless you changed it.					
+row	invincible	Cheats	0	1	Invincibility	Nothing can hurt you.					
+row	infinite_health	Cheats	0	1	Infinite vehicle armor	Your vehicle never breaks down, however often it gets hit.					
+row	infinite_lives	Cheats	0	1	Infinite lives	You never run out of lives.					
+row	infinite_bombs	Cheats	0	1	Infinite grenades	Grenades and cannon shells refill as you use them.					
+row	infinite_time	Cheats	0	1	Infinite time	Take as long as you like. The clock never runs down.					
+row	integer_scale		0	0	Picture size	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.					
+row	fast_forward_speed		0	1	Fast forward speed	How fast the game runs while you hold fast forward. If your computer can't keep up, it goes as fast as it can. Only matters if Fast forward is on.	6x|2x|3x|4x|8x				
+mission	New Godokin City	Over the bridge|Below the bridge
+mission	Gerhardt City Border	Ridge 256
+mission	Nepal	Snowy valley|Downwards incline
+mission	Haunted Amusement Park	Tomb|Zombie town
+mission	Cargo Ship	Hull|Deck
+mission	Amadeus Mainframe Base	Downwards hallway|Lower hallway
+boss	3
+bosses	Brave Guerrier|Toschka Dalanue|The Iron|Big John|Sea Satan|Doctor
+game	mslug5
+row	difficulty	Game	0	0	Difficulty	How hard the game is. 1 is the easiest and 8 the hardest. The arcade used 4.	4 (normal)|1 (easiest)|2|3|5|6|7|8 (hardest)				
+row	lives	Game	0	0	Lives	More lives let you last longer before you have to continue. The arcade gave you 3.	3 (normal)|1|2|4|5|6|7|8|9				
+row	continues	Game	0	0	Continues	Lets you play on after a Game Over. Turn it off if you want a Game Over to be the end.	On|Off				
+row	speed	Game	0	0	Speed	Optimized gets rid of most of the original slowdown, so big fights run smoothly. It runs the Neo Geo's CPU at 200%. Arcade keeps the slowdown. We recommend Optimized.	Optimized|Arcade				
+row	blood	Game	0	0	Blood	Choose red or white blood. Japan's arcades had red, most other countries got white.	Red|White				
+row	vulcan_fix	Game	0	0	Vulcan Fix	Makes a Slug's Vulcan easier to aim. Hold fire to lock its angle and keep shooting while you move. Let go to turn it again. The arcade didn't have this.					
+row	play_time	Game	1	0	Time limit	Gives you more time on the clock. The arcade gave you 60.	60 (normal)|70|80|90				
+row	coins	Game	1	0	Free play	Play without putting in coins. With it off, you need a coin before you can start, like in the arcade. On a gamepad, choose a button for Coin under Controls first.	On|Off				
+row	system_mode	Game	1	0	Machine	Play the arcade machine, or the home console version with its own options screen and a set number of credits. Difficulty and Lives here only change the arcade. Each has its own saves.	Arcade (MVS)|Home console (AES)	mvs|aes			
+row	game_language	Game	1	0	Game language	The language you read in the game. Metal Slug 5 only has English and Japanese.	English|Japanese|Portuguese|Spanish				
+row	boot	Game	1	0	Straight to the title	Gets you into the game faster by skipping the logos.	On|Off				
+row	demo_sound	Game	1	0	Demo sound	Lets you hear the title screen and demos. Turn it off if you want them quiet.	On|Off				
+row	how_to_play	Game	1	0	How to Play	Shows the instructions when you start a game. Turn it off to get going sooner.	On|Off				
+row	show_level	Game	1	0	Show level	Shows which difficulty you're on, at the bottom of the screen. In the arcade, only the first game did.	Like the arcade|On|Off				
+row	show_credits	Game	1	0	Show credits	Shows how many coins you have left. With Free play on, you don't need it.	On|Off				
+row	shape	Display	0	0	Screen shape	Pick the one that fits your screen. 16:9 is for most TVs and monitors, 16:10 for the Steam Deck. 4:3 is the original picture.	16:9|16:10|4:3				
+row	area	Display	0	0	Play area	Full width lets you walk and shoot all the way across the wide picture. Original stops you where the original game did. 4:3 always uses Original. Each has its own saves.	Full width|Original				
+row	shader	Display	0	0	Shader	Makes the picture look like an old arcade monitor or TV. CRT Royale looks the most real but is the slowest. CRT Light is good for slow computers. Scanlines adds only the lines. xBRZ and ScaleFX smooth out the pixels instead. You can also use your own presets, from the shaders folder.	Off|CRT Geom|CRT Lottes|CRT Royale|CRT Guest|CRT Light|CRT Newpixie|Scanlines: light|Scanlines: strong|Scanlines: OSSC|Scanlines: dark|Sharp bilinear|Bilinear|Bicubic|xBRZ|ScaleFX|Your own	off|crt|crt-lottes|crt-royale|crt-guest|crt-light|crt-newpixie|scanlines-light|scanlines-strong|scanlines-ossc|scanlines-dark|sharp-bilinear|bilinear|bicubic|xbrz|scalefx|your-own	off|crt|crt-lottes|crt-royale|crt-guest|crt-light|scanlines-light|scanlines-strong|scanlines-ossc|scanlines-dark|xbrz|scalefx|your-own|crt-newpixie|sharp-bilinear|bilinear|bicubic		
+row	fps60	Display	0	0	60fps	Makes everything move more smoothly. The game itself plays the same. It adds a little input lag, and you may see glitches. Turns the options under Less input lag off.	Off|On				
+row	boss_health	Display	0	0	Boss health bar	Shows you how close a boss is to dying, with its name, at the top of the screen.	Off|On				
+row	screen_flashes	Display	0	0	Screen flashes	Turn this off if bright flashes bother your eyes. Small ones, like on enemies you hit, stay.	On|Off				
+row	picture	Display	1	0	Picture size	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.	Normal|Stretch to fill|Integer scale			integer_scale	
+row	overscan	Display	1	0	Overscan	Full shows 8 extra pixels at each side that arcade monitors usually hid. Some games have rough edges there, and Metal Slug 5 can flicker black.	Cropped (304x224)|Full (320x224)				shape=0,1
+row	hdr	Display	1	0	HDR	Gives you brighter highlights if you have an HDR screen. It looks best with a CRT shader. Set the brightness in the game's menu, under Display, Advanced.	Off|Subtle|Strong	off|subtle|strong	off|strong|subtle		
+row	input_lag	Display	1	0	Input lag readout	Shows you how long it takes until a button press is on the picture. Your screen adds a little on top of that.	Off|On				
+row	volume	Audio	0	0	Volume	Turns the whole game up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	music_volume	Audio	0	0	Music volume	Turns the music up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	effects_volume	Audio	0	0	Effects volume	Turns the sound effects and voices up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	custom_soundtrack	Audio	0	0	Custom soundtrack	Lets you play with your own music. Put Ogg, MP3, FLAC or WAV files in the game's soundtrack folder. Give a file the name of a song to replace that song (songs.txt there lists them). Any other music plays one file after another.	On|On, shuffled|Off				
+row	sound_filter	Audio	1	0	Sound filter	Turn this on if the sound is harsh on headphones or good speakers. Softer takes off more than Soft.	Off|Soft|Softer				
+row	rapid_fire	Controls	0	0	Rapid fire	Hold the shoot button instead of tapping it. In a Slug, Vulcan Fix comes first: with it on, holding still locks the angle.	Off|On				
+row	rumble	Controls	0	0	Controller rumble	Lets you feel it in your controller when you fire and when you get hit.	Off|On				
+row	run_ahead	Controls	1	0	Skip the game's delay	Shows your button presses sooner, by skipping the few frames the game takes to react. It plays the same. It needs a fast PC, even more so with 2 or more frames. Auto uses as many as your PC can handle, up to 3. Turns 60fps off.	Off|Auto|1 frame|2 frames|3 frames|4 frames	off|auto|1|2|3|4	off|1|2|3|4		
+row	early_frame	Controls	1	0	Answer mid-frame	Shows your button presses about 8 ms sooner. It uses a bit more of your processor, and does nothing while Rapid fire is on. Turns 60fps off.	Off|On				
+row	one_frame_less	Controls	1	0	Show it a frame sooner	Shows everything 17 ms sooner than the arcade machine did. It needs a fast PC, and turns itself off for a while if the picture can't keep up. Turns 60fps off.	Off|On				
+row	autosave	System	0	0	Autosave	Saves for you at the start of each mission, so you can always go back to it. Load it from the launcher's Saves page. It never touches your own saves.	On|Off				
+row	practice_point	Training	0	1	Practice point	Lets you practice the same part again and again. Mark a spot with the \ key or the right shoulder button, and go back to it with Backspace or the left shoulder. Replay (the ] key, or click the right stick) shows your last try and hands you the controls when it ends.					
+row	rewind	Training	0	1	Rewind	Made a mistake? Hold R or the left trigger to go back, up to 90 seconds. Let go to play on from there.					
+row	fast_forward	Training	0	1	Fast forward	Hold Tab or the right trigger to hurry through a part you want to skip. The number is how much faster it goes, if your computer can keep up.	Off|2x|3x|4x|6x|8x			fast_forward_speed:1,2,3,0,4	
+row	input_display	Training	0	1	Input display	Shows which buttons you press, in the corner of the picture. Handy for practice and for videos.					
+row	hit_boxes	Training	0	1	Show hit boxes	Shows you exactly what can hit what, with boxes over the picture.					
+row	rewind_countdown	Training	1	1	Countdown after rewind	Gives you a moment to get ready when you let go of rewind.	Off|1 second|3 seconds|5 seconds				rewind=0
+row	fast_forward_sound	Training	1	1	Sound in fast forward and rewind	Lets you hear the game while you fast forward or rewind.					fast_forward=0;rewind=0
+row	debug_info	Training	1	1	Show game info	Shows numbers like positions over the picture.					
+row	debug_ground	Training	1	1	Show ground lines	Draws the ground as lines. They show up once the picture moves.					
+row	debug_destroy	Training	1	1	D destroys all enemies	Press D to destroy every enemy on the screen. D is V on the keyboard and Y on a gamepad, unless you changed it.					
+row	debug_menu	Training	1	1	Enable debug page	Lets you open the makers' debug menu in the game, under Esc > Training > Advanced > Debug. It's mostly in Japanese, and things can break. Autosave turns off once you've opened it, until you restart the game.					
+row	start_weapon	Cheats	0	1	First weapon	Start every life with the weapon you pick.	The game's|Shotgun|Rocket Launcher|Flame Shot|Heavy Machine Gun|Laser Gun|Enemy Chaser|Iron Lizard|Drop Shot|Super Grenade|Thunder Cloud|Two Machine Guns				
+row	infinite_ammo	Cheats	0	1	Infinite ammo	Keep your special weapon for as long as you like. It never runs out.					
+row	call_vehicle	Cheats	0	1	Call the Slug	Get a Slug whenever there isn't one around. Press D, which is V on the keyboard and Y on a gamepad unless you changed it.					
+row	invincible	Cheats	0	1	Invincibility	Nothing can hurt you.					
+row	infinite_health	Cheats	0	1	Infinite vehicle armor	Your vehicle never breaks down, however often it gets hit.					
+row	infinite_lives	Cheats	0	1	Infinite lives	You never run out of lives.					
+row	infinite_bombs	Cheats	0	1	Infinite grenades	Grenades and cannon shells refill as you use them.					
+row	infinite_time	Cheats	0	1	Infinite time	Take as long as you like. The clock never runs down.					
+row	integer_scale		0	0	Picture size	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.					
+row	fast_forward_speed		0	1	Fast forward speed	How fast the game runs while you hold fast forward. If your computer can't keep up, it goes as fast as it can. Only matters if Fast forward is on.	6x|2x|3x|4x|8x				
+mission	Corridor of Fire	Temple entrance|Corridor of fire
+mission	Mountain Ridge	Main base|Upper walkway
+mission	New York City	Parking lot|Suspended scaffolds
+mission	Australia	Bottom of the sea|Underwater base
+mission	Osaka	Esaka station|Dark stairs
+boss	3
+bosses	Metal Rear|Shooting Ray|Screamer|Sand Marine|Avatar of Evil
+game	mslug6
+row	mode	Game	1	0	Mode	The mode Pick a mission starts in. Easy gives you a Heavy Machine Gun that never runs out, and other weapons come with twice the ammo. Some enemies also attack less. Easy ends after Mission 4, unless you pick Mission 5. When you start the game yourself, you still choose on its own screen.	Hard|Easy				
+row	difficulty	Game	0	0	Difficulty	How hard the game is. 1 is the easiest and 8 the hardest. The arcade used 4.	4 (normal)|1 (easiest)|2|3|5|6|7|8 (hardest)				
+row	lives	Game	0	0	Lives	More lives let you last longer before you have to continue. The arcade gave you 3.	3 (normal)|1|2|4|5|6|7|8|9				
+row	continues	Game	0	0	Continues	Lets you play on after a Game Over. Turn it off if you want a Game Over to be the end.	On|Off				
+row	blood	Game	0	0	Blood	Choose red or white blood. The arcade machine had white.	Red|White				
+row	play_time	Game	1	0	Time limit	Gives you more time on the clock. The arcade gave you 60.	60 (normal)|70|80|90				
+row	coins	Game	1	0	Free play	Play without putting in coins. With it off, you need a coin before you can start, like in the arcade. On a gamepad, choose a button for Coin under Controls first.	On|Off				
+row	game_language	Game	1	0	Game language	The language you read in the game. Metal Slug 6 only has English and Japanese.	English|Japanese				
+row	boot	Game	1	0	Straight to the title	Gets you into the game faster by skipping the logos.	On|Off				
+row	demo_sound	Game	1	0	Demo sound	Lets you hear the title screen and demos. Turn it off if you want them quiet.	On|Off				
+row	show_credits	Game	1	0	Show credits	Shows how many coins you have left. With Free play on, you don't need it.	On|Off				
+row	shape	Display	0	0	Screen shape	Pick the one that fits your screen. 16:9 is for most TVs and monitors, 16:10 for the Steam Deck. 4:3 is the original picture.	16:9|16:10|4:3				
+row	area	Display	0	0	Play area	Full width lets you walk and shoot all the way across the wide picture. Original stops you where the original game did. 4:3 always uses Original. Each has its own saves.	Full width|Original				
+row	shader	Display	0	0	Shader	Makes the picture look like an old arcade monitor or TV. CRT Royale looks the most real but is the slowest. CRT Light is good for slow computers. Scanlines adds only the lines. xBRZ and ScaleFX smooth out the pixels instead. You can also use your own presets, from the shaders folder.	Off|CRT Geom|CRT Lottes|CRT Royale|CRT Guest|CRT Light|CRT Newpixie|Scanlines: light|Scanlines: strong|Scanlines: OSSC|Scanlines: dark|Sharp bilinear|Bilinear|Bicubic|xBRZ|ScaleFX|Your own	off|crt|crt-lottes|crt-royale|crt-guest|crt-light|crt-newpixie|scanlines-light|scanlines-strong|scanlines-ossc|scanlines-dark|sharp-bilinear|bilinear|bicubic|xbrz|scalefx|your-own	off|crt|crt-lottes|crt-royale|crt-guest|crt-light|scanlines-light|scanlines-strong|scanlines-ossc|scanlines-dark|xbrz|scalefx|your-own|crt-newpixie|sharp-bilinear|bilinear|bicubic		
+row	fps60	Display	0	0	60fps	Makes everything move more smoothly. The game itself plays the same. It adds a little input lag, and you may see glitches. Turns the options under Less input lag off.	Off|On				
+row	boss_health	Display	0	0	Boss health bar	Shows you how close a boss is to dying, with its name, at the top of the screen.	Off|On				
+row	screen_flashes	Display	0	0	Screen flashes	Turn this off if bright flashes bother your eyes. Small ones, like on enemies you hit, stay.	On|Off				
+row	picture	Display	1	0	Picture size	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.	Normal|Stretch to fill|Integer scale			integer_scale	
+row	hdr	Display	1	0	HDR	Gives you brighter highlights if you have an HDR screen. It looks best with a CRT shader. Set the brightness in the game's menu, under Display, Advanced.	Off|Subtle|Strong	off|subtle|strong	off|strong|subtle		
+row	brighter_picture	Display	1	0	Brighter picture	Makes this game as bright as the Neo Geo ones. Turn it off for the original, darker picture.	On|Off				
+row	black_bars	Display	1	0	Arcade black bars	Turn this on for the thin black bars the arcade had at the top and bottom. Off shows you more of the level there.	Off|On				
+row	input_lag	Display	1	0	Input lag readout	Shows you how long it takes until a button press is on the picture. Your screen adds a little on top of that.	Off|On				
+row	volume	Audio	0	0	Volume	Turns the whole game up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	music_volume	Audio	0	0	Music volume	Turns the music up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	effects_volume	Audio	0	0	Effects volume	Turns the sound effects and voices up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	custom_soundtrack	Audio	0	0	Custom soundtrack	Lets you play with your own music. Put Ogg, MP3, FLAC or WAV files in the game's soundtrack folder. Give a file the name of a song to replace that song (songs.txt there lists them). Any other music plays one file after another.	On|On, shuffled|Off				
+row	rapid_fire	Controls	0	0	Rapid fire	Hold the shoot button instead of tapping it.	Off|On				
+row	rumble	Controls	0	0	Controller rumble	Lets you feel it in your controller when you fire and when you get hit.	Off|On				
+row	early_frame	Controls	1	0	Answer mid-frame	Shows your button presses a little sooner. It does nothing while Rapid fire is on. Turns 60fps off.	Off|On				
+row	late_reading	Controls	1	0	Read the buttons later	Shows your button presses a little sooner, with almost no extra work for your computer. Turns 60fps off.	Off|On				
+row	autosave	System	0	0	Autosave	Saves for you at the start of each mission, so you can always go back to it. Load it from the launcher's Saves page. It never touches your own saves.	On|Off				
+row	practice_point	Training	0	1	Practice point	Lets you practice the same part again and again. Mark a spot with the \ key or the left trigger, and go back to it with Backspace or by clicking the left stick. Replay (the ] key, or click the right stick) shows your last try and hands you the controls when it ends.					
+row	rewind	Training	0	1	Rewind	Made a mistake? Hold R or the left trigger to go back, up to 90 seconds. Let go to play on from there. With the practice point on too, the left trigger rewinds and the \ key marks the spot.					
+row	fast_forward	Training	0	1	Fast forward	Hold Tab or the right trigger to hurry through a part you want to skip. The number is how much faster it goes, if your computer can keep up.	Off|2x|3x|4x|6x|8x|As fast as it goes			fast_forward_speed:1,2,3,4,5,0	
+row	input_display	Training	0	1	Input display	Shows which buttons you press, in the corner of the picture. Handy for practice and for videos.					
+row	hit_boxes	Training	0	1	Show hit boxes	Shows you exactly what can hit what, with boxes over the picture.					
+row	rewind_countdown	Training	1	1	Countdown after rewind	Gives you a moment to get ready when you let go of rewind.	Off|1 second|3 seconds|5 seconds				rewind=0
+row	fast_forward_sound	Training	1	1	Sound while fast forwarding	Lets you hear the game while you fast forward.					fast_forward=0
+row	debug_info	Training	1	1	Show game info	Shows numbers like positions over the picture.					
+row	debug_ground	Training	1	1	Show ground lines	Draws the ground as lines. They show up once the picture moves.					
+row	debug_destroy	Training	1	1	Slug attack destroys all enemies	Press Slug attack to destroy every enemy on the screen.					
+row	debug_menu	Training	1	1	Enable debug page	Lets you open the makers' debug menu in the game, under Esc > Training > Advanced > Debug. It's mostly in Japanese, and things can break. Autosave turns off once you've opened it, until you restart the game.					
+row	start_weapon	Cheats	0	1	First weapon	Start every life with the weapon you pick.	The game's|Shotgun|Rocket Launcher|Flame Shot|Heavy Machine Gun|Laser Gun|Enemy Chaser|Iron Lizard|Drop Shot|Super Grenade|Two Machine Guns|Zantetsu Sword				
+row	infinite_ammo	Cheats	0	1	Infinite ammo	Keep your special weapon for as long as you like. It never runs out.					
+row	invincible	Cheats	0	1	Invincibility	Nothing can hurt you.					
+row	infinite_health	Cheats	0	1	Infinite vehicle armor	Your vehicle never breaks down, however often it gets hit.					
+row	infinite_lives	Cheats	0	1	Infinite lives	You never run out of lives.					
+row	infinite_bombs	Cheats	0	1	Infinite grenades	Grenades never run out.					
+row	infinite_time	Cheats	0	1	Infinite time	Take as long as you like. The clock never runs down.					
+row	integer_scale		0	0	Picture size	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.					
+row	fast_forward_speed		0	1	Fast forward speed	How fast the game runs while you hold fast forward. If your computer can't keep up, it goes as fast as it can. Only matters if Fast forward is on.	As fast as it goes|2x|3x|4x|6x|8x				
+mission	Africa	Hills|Cave
+mission	African Forest	Dark forest
+mission	Hong Kong	Downtown|Warehouse|Sewers
+mission	San Francisco	City coast|Bay
+mission	Invaders' Hive	Excavated tunnel|Digging site|Organic cave|Chamber
+boss	5
+bosses	Bull Drill|Iron Sentinel|Brain Robot|Elder Centipede|Invader King
+game	mslugxx
+row	xx_difficulty	Game	0	0	Difficulty	How hard the game is when you start with Pick a mission, Start there or Continue from last save. In a normal game, you choose it in the game itself.	Normal|Beginner|Hard				
+row	xx_lives	Game	0	0	Lives	More lives let you last longer before you have to continue.	The game's|1|2|3|4|5|6|7|8|9				
+row	continues	Game	0	0	Continues	Lets you play on after a Game Over. Turn it off if you want a Game Over to be the end.	On|Off				
+row	blood	Game	0	0	Blood	Choose red or white blood. The game comes with red.	Red|White				
+row	play_time	Game	1	0	Time limit	Gives you more time on the clock. The game comes set to 60.	60 (normal)|70|80|90				
+row	xx_language	Game	1	0	Game language	The language you read in the game. In German, French, Spanish and Italian, some of its menus stay in English. Takes effect the next time you start the game.	English|Japanese|German|French|Spanish|Italian|Korean|Chinese				
+row	boot	Game	1	0	Straight to the title	Gets you into the game faster by skipping the logos.	On|Off				
+row	shape	Display	0	0	Screen shape	Pick the one that fits your screen. 16:9 is for most TVs and monitors, 16:10 for the Steam Deck. 4:3 is the original picture.	16:9|16:10|4:3				
+row	area	Display	0	0	Play area	Full width lets you walk and shoot all the way across the wide picture. Original stops you where the original game did. 4:3 always uses Original.	Full width|Original				
+row	shader	Display	0	0	Shader	Makes the picture look like an old arcade monitor or TV. CRT Royale looks the most real but is the slowest. CRT Light is good for slow computers. Scanlines adds only the lines. xBRZ and ScaleFX smooth out the pixels instead. You can also use your own presets, from the shaders folder.	Off|CRT Geom|CRT Lottes|CRT Royale|CRT Guest|CRT Light|CRT Newpixie|Scanlines: light|Scanlines: strong|Scanlines: OSSC|Scanlines: dark|Sharp bilinear|Bilinear|Bicubic|xBRZ|ScaleFX|Your own	off|crt|crt-lottes|crt-royale|crt-guest|crt-light|crt-newpixie|scanlines-light|scanlines-strong|scanlines-ossc|scanlines-dark|sharp-bilinear|bilinear|bicubic|xbrz|scalefx|your-own	off|crt|crt-lottes|crt-royale|crt-guest|crt-light|scanlines-light|scanlines-strong|scanlines-ossc|scanlines-dark|xbrz|scalefx|your-own|crt-newpixie|sharp-bilinear|bilinear|bicubic		
+row	fps60	Display	0	0	60fps	Makes everything move more smoothly. The game itself plays the same. It adds a little input lag, and you may see glitches.	Off|On				
+row	boss_health	Display	0	0	Boss health bar	Shows you how close a boss is to dying, with its name, at the top of the screen.	Off|On				
+row	screen_flashes	Display	0	0	Screen flashes	Turn this off if bright flashes bother your eyes. Small ones, like on enemies you hit, stay.	On|Off				
+row	picture	Display	1	0	Picture size	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.	Normal|Stretch to fill|Integer scale			integer_scale	
+row	hdr	Display	1	0	HDR	Gives you brighter highlights if you have an HDR screen. It looks best with a CRT shader. Set the brightness in the game's menu, under Display, Advanced.	Off|Subtle|Strong	off|subtle|strong	off|strong|subtle		
+row	input_lag	Display	1	0	Input lag readout	Shows you how long it takes until a button press is on the picture. Your screen adds a little on top of that.	Off|On				
+row	volume	Audio	0	0	Volume	Turns the whole game up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	music_volume	Audio	0	0	Music volume	Turns the music up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	effects_volume	Audio	0	0	Effects volume	Turns the sound effects and voices up or down.	100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|Muted				
+row	custom_soundtrack	Audio	0	0	Custom soundtrack	Lets you play with your own music. Put Ogg, MP3, FLAC or WAV files in the game's soundtrack folder. Give a file the name of a song to replace that song (songs.txt there lists them). Any other music plays one file after another.	On|On, shuffled|Off				
+row	sound_filter	Audio	1	0	Sound filter	Turn this on if the sound is harsh on headphones or good speakers. Softer takes off more than Soft.	Off|Soft|Softer				
+row	rapid_fire	Controls	0	0	Rapid fire	Hold the shoot button instead of tapping it.	Off|On				
+row	xx_rumble	Controls	0	0	Controller rumble	Lets you feel the action in your controller. This is the game's own rumble.	On|Off				
+row	xx_frontal	Controls	1	0	Frontal attack	Lets you do a frontal attack by pressing Shoot and Jump together. Your Special / Frontal attack button always does it.	Off|On				
+row	fast_forward	Training	0	1	Fast forward	Hold Tab, or click and hold the right stick, to hurry through a part you want to skip. The number is how much faster it goes, if your computer can keep up.	Off|2x|3x|4x|6x|8x			fast_forward_speed:1,0,2,3,4	
+row	input_display	Training	0	1	Input display	Shows which buttons you press, in the corner of the picture. Handy for practice and for videos.					
+row	hit_boxes	Training	0	1	Show hit boxes	Shows you exactly what can hit what, with boxes over the picture.					
+row	fast_forward_sound	Training	1	1	Sound while fast forwarding	Lets you hear the game while you fast forward.	On|Off				fast_forward=0
+row	debug_info	Training	1	1	Show game info	Shows numbers like positions over the picture.					
+row	debug_ground	Training	1	1	Show ground lines	Draws the ground as lines. They show up once the picture moves.					
+row	debug_destroy	Training	1	1	Frontal attack destroys all enemies	Press Special / Frontal attack to destroy every enemy on the screen.					
+row	debug_menu	Training	1	1	Enable debug page	Lets you open the makers' debug menu in the game, under Esc > Training > Advanced > Debug. It's mostly in Japanese, and things can break.					
+row	start_weapon	Cheats	0	1	First weapon	Start every life with the weapon you pick.	The game's|Shotgun|Rocket Launcher|Flame Shot|Heavy Machine Gun|Laser Gun|Enemy Chaser|Iron Lizard|Drop Shot|Super Grenade|Two Machine Guns|Zantetsu Sword				
+row	cheat_ammo	Cheats	0	1	Infinite ammo	Keep your special weapon for as long as you like. It never runs out.					
+row	call_vehicle	Cheats	0	1	Call the Slug	Get a Slug whenever there isn't one around. Press R3, or Backspace on the keyboard.					
+row	cheat_invincible	Cheats	0	1	Invincibility	Nothing can hurt you, but falling into a pit or lava still costs a life.					
+row	cheat_armor	Cheats	0	1	Infinite vehicle armor	Your vehicle never breaks down, however often it gets hit.					
+row	cheat_lives	Cheats	0	1	Infinite lives	Player 1 never runs out of lives.					
+row	cheat_grenades	Cheats	0	1	Infinite grenades	Your grenades never run out.					
+row	cheat_time	Cheats	0	1	Infinite time	Take as long as you like. The clock never runs down.					
+row	integer_scale		0	0	Picture size	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.					
+row	fast_forward_speed		0	1	Fast forward speed	How fast the game runs while you hold fast forward. If your computer can't keep up, it goes as fast as it can. Only matters if Fast forward is on.	3x|2x|4x|6x|8x				
+mission	Scrap Island Coast	Scrapyard|Red scrapyard|Scrap tunnel|Scrap heap
+mission	Scrap Island Coal Mine	Mine|Mine railway|Giant robot
+mission	Underground Fortress	Conveyor belt|Silos|Green sewer
+mission	Scrap Island Cliffs	Waterfall|Waterfall ruins|Broken bridge
+mission	Scrap Island Ruins	Ruined castle|Castle walls|Fallen stairs|Stone bridge|Castle hall
+mission	Scrap Island Mountains	Snowfield|Snowy forest|Snow at sunset|End of the snowfield
+mission	Scrap Island Volcano	Junk factory|Junk conveyor|Lava
+boss	0
+bosses	Iron Death Worm|Crablops|Destroyed Crablops|Fall Climber|The Union|Rebel Gigant|Kraken
+fr	Difficulty	Difficulté
+fr	4 (normal)	4 (normale)
+fr	1 (easiest)	1 (la plus facile)
+fr	8 (hardest)	8 (la plus dure)
+fr	Lives	Vies
+fr	Continues	Continuer
+fr	On	Oui
+fr	Off	Non
+fr	Speed	Vitesse
+fr	Optimized gets rid of most of the original slowdown, so big fights run smoothly. It runs the Neo Geo's CPU at 200%. Arcade keeps the slowdown. We recommend Optimized.	Fluide enlève presque tous les ralentissements d'origine : les grands combats restent fluides. Le processeur de la Neo Geo tourne à 200 %. Borne garde les ralentissements. Nous conseillons Fluide.
+fr	Optimized	Fluide
+fr	Arcade	Borne
+fr	Blood	Sang
+fr	Red	Rouge
+fr	White	Blanc
+fr	Vulcan Fix	Canon verrouillé
+fr	Makes a Slug's Vulcan easier to aim. Hold fire to lock its angle and keep shooting while you move. Let go to turn it again. The arcade didn't have this.	Rend la Vulcan d'un Slug plus facile à viser. Garde le tir appuyé pour bloquer son angle et tirer en roulant. Relâche pour la tourner à nouveau. L'arcade n'avait pas cela.
+fr	Time limit	Temps
+fr	Free play	Parties gratuites
+fr	Home console (AES)	Console (AES)
+fr	Game language	Langue du jeu
+fr	English	Anglais
+fr	Japanese	Japonais
+fr	Portuguese	Portugais
+fr	Spanish	Espagnol
+fr	Demo sound	Son de la démo
+fr	How to Play	Mode d'emploi
+fr	Show level	Afficher le niveau
+fr	Like the arcade	Comme la borne
+fr	Show credits	Afficher les crédits
+fr	Screen shape	Format de l'image
+fr	Play area	Zone de jeu
+fr	Full width	Toute la largeur
+fr	Original	D'origine
+fr	Scanlines: light	Scanlines : légères
+fr	Scanlines: strong	Scanlines : fortes
+fr	Scanlines: OSSC	Scanlines : OSSC
+fr	Scanlines: dark	Scanlines : sombres
+fr	Sharp bilinear	Bilinéaire net
+fr	Bilinear	Bilinéaire
+fr	Bicubic	Bicubique
+fr	Your own	Le tien
+fr	60fps	60 images/s
+fr	Boss health bar	Barre de vie des boss
+fr	Screen flashes	Flashs
+fr	Picture size	Taille de l'image
+fr	Normal	Normale
+fr	Stretch to fill	Étirée
+fr	Integer scale	Pixels entiers
+fr	Subtle	Léger
+fr	Strong	Fort
+fr	Input lag readout	Mesure du retard
+fr	Muted	Muet
+fr	Music volume	Volume de la musique
+fr	Effects volume	Volume des effets
+fr	Custom soundtrack	Ta propre musique
+fr	On, shuffled	Oui, mélangée
+fr	Sound filter	Filtre du son
+fr	Soft	Doux
+fr	Softer	Très doux
+fr	Rapid fire	Tir automatique
+fr	Slug attack	Attaque du Slug
+fr	Shoot + Jump	Tir + Saut
+fr	Controller rumble	Vibration de la manette
+fr	Skip the game's delay	Sauter le retard du jeu
+fr	1 frame	1 image
+fr	2 frames	2 images
+fr	3 frames	3 images
+fr	4 frames	4 images
+fr	Answer mid-frame	Réagir en cours d'image
+fr	Show it a frame sooner	Afficher une image plus tôt
+fr	Autosave	Sauvegarde automatique
+fr	Practice point	Point d'entraînement
+fr	Rewind	Retour en arrière
+fr	Fast forward	Avance rapide
+fr	Input display	Commandes à l'écran
+fr	Show hit boxes	Zones de contact
+fr	Countdown after rewind	Décompte après le retour
+fr	1 second	1 seconde
+fr	3 seconds	3 secondes
+fr	5 seconds	5 secondes
+fr	Sound in fast forward and rewind	Son pendant l'avance et le retour
+fr	Show game info	Infos du jeu
+fr	Shows numbers like positions over the picture.	Montre des nombres, comme les positions, sur l'image.
+fr	First weapon	Première arme
+fr	The game's	Celle du jeu
+fr	Rocket Launcher	Lance-roquettes
+fr	Flame Shot	Lance-flammes
+fr	Shotgun	Fusil à pompe
+fr	Heavy Machine Gun	Mitrailleuse lourde
+fr	Infinite ammo	Munitions infinies
+fr	Call the Slug	Appeler le Slug
+fr	Invincibility	Invincible
+fr	Nothing can hurt you.	Rien ne peut te blesser.
+fr	Infinite vehicle armor	Véhicule indestructible
+fr	Infinite lives	Vies infinies
+fr	You never run out of lives.	Tu ne perds jamais ta dernière vie.
+fr	Infinite grenades	Grenades infinies
+fr	Grenades and cannon shells refill as you use them.	Les grenades et les obus se rechargent à mesure.
+fr	Infinite time	Temps infini
+fr	Show ground lines	Lignes du sol
+fr	Draws the ground as lines. They show up once the picture moves.	Dessine le sol en lignes. Elles apparaissent dès que l'image bouge.
+fr	D destroys all enemies	D détruit tous les ennemis
+fr	Press D to destroy every enemy on the screen. D is V on the keyboard and Y on a gamepad, unless you changed it.	Appuie sur D pour détruire tous les ennemis à l'écran. D est V au clavier et Y sur une manette, si tu ne l'as pas changé.
+fr	Enable debug page	Page de débogage
+fr	Lets you open the makers' debug menu in the game, under Esc > Training > Advanced > Debug. It's mostly in Japanese, and things can break. Autosave turns off once you've opened it, until you restart the game.	Permet d'ouvrir le menu de débogage des créateurs dans le jeu, dans Échap > Entraînement > Avancé > Débogage. Il est surtout en japonais, et des choses peuvent casser. La sauvegarde automatique s'arrête dès que tu l'as ouvert, jusqu'au prochain démarrage du jeu.
+fr	Laser Gun	Laser
+fr	Enemy Chaser	Missiles à tête chercheuse
+fr	Iron Lizard	Lézard de fer
+fr	Drop Shot	Tir rebondissant
+fr	Super Grenade	Super grenade
+fr	Thunder Cloud	Nuage d'orage
+fr	Grenades never run out.	Les grenades ne s'épuisent jamais.
+fr	Play	Jouer
+fr	Game	Jeu
+fr	Display	Image
+fr	Audio	Son
+fr	Controls	Commandes
+fr	System	Système
+fr	Training	Entraînement
+fr	Cheats	Triche
+fr	Advanced	Avancé
+fr	How hard the game is. 1 is the easiest and 8 the hardest. The arcade used 4.	Règle la difficulté du jeu. 1 est le plus facile, 8 le plus dur. L'arcade était sur 4.
+fr	More lives let you last longer before you have to continue. The arcade gave you 3.	Avec plus de vies, tu tiens plus longtemps avant de devoir continuer. L'arcade en donnait 3.
+fr	Lets you play on after a Game Over. Turn it off if you want a Game Over to be the end.	Permet de continuer après un Game Over. Coupe-le si un Game Over doit être la fin.
+fr	Choose red or white blood. Japan's arcades had red, most other countries got white.	Sang rouge ou blanc. Les bornes du Japon l'avaient rouge, celles de la plupart des autres pays blanc.
+fr	Gives you more time on the clock. The arcade gave you 60.	Donne plus de temps au compteur. L'arcade donnait 60.
+fr	Play without putting in coins. With it off, you need a coin before you can start, like in the arcade. On a gamepad, choose a button for Coin under Controls first.	Joue sans mettre de pièces. Sans cela, il faut une pièce pour commencer, comme sur la borne. Sur une manette, choisis d'abord un bouton pour la pièce dans Commandes.
+fr	Play the arcade machine, or the home console version with its own options screen and a set number of credits. Difficulty and Lives here only change the arcade. Each has its own saves.	Joue à la version de la borne, ou à celle de la console, avec son propre écran d'options et un nombre de crédits fixe. Difficulté et Vies ne changent ici que l'arcade. Chaque version a ses propres sauvegardes.
+fr	The language you read in the game. Metal Slug 5 only has English and Japanese.	La langue des textes du jeu. Metal Slug 5 n'a que l'anglais et le japonais.
+fr	Straight to the title	Droit au titre
+fr	Gets you into the game faster by skipping the logos.	Lance le jeu plus vite, sans les logos.
+fr	Lets you hear the title screen and demos. Turn it off if you want them quiet.	Fait entendre l'écran titre et les démos. Coupe-le pour le silence.
+fr	Shows the instructions when you start a game. Turn it off to get going sooner.	Montre les instructions au début d'une partie. Coupe-le pour jouer plus vite.
+fr	Shows which difficulty you're on, at the bottom of the screen. In the arcade, only the first game did.	Montre la difficulté en bas de l'écran. En arcade, seul le premier jeu le faisait.
+fr	Shows how many coins you have left. With Free play on, you don't need it.	Montre combien de pièces il te reste. Avec Parties gratuites, c'est inutile.
+fr	Pick the one that fits your screen. 16:9 is for most TVs and monitors, 16:10 for the Steam Deck. 4:3 is the original picture.	Choisis celui qui va à ton écran. 16:9 pour la plupart des télés et des moniteurs, 16:10 pour le Steam Deck. 4:3 est l'image d'origine.
+fr	Full width lets you walk and shoot all the way across the wide picture. Original stops you where the original game did. 4:3 always uses Original. Each has its own saves.	Toute la largeur permet de marcher et de tirer dans toute l'image large. D'origine t'arrête là où le jeu d'origine le faisait. 4:3 utilise toujours D'origine. Chaque zone a ses propres sauvegardes.
+fr	Makes the picture look like an old arcade monitor or TV. CRT Royale looks the most real but is the slowest. CRT Light is good for slow computers. Scanlines adds only the lines. xBRZ and ScaleFX smooth out the pixels instead. You can also use your own presets, from the shaders folder.	Donne à l'image l'air d'un vieux moniteur d'arcade ou d'une télé. CRT Royale est le plus vrai mais le plus lent. CRT Light convient aux appareils lents. Scanlines n'ajoute que les lignes. xBRZ et ScaleFX lissent plutôt les pixels. Tu peux aussi utiliser tes propres préréglages, du dossier shaders.
+fr	Makes everything move more smoothly. The game itself plays the same. It adds a little input lag, and you may see glitches. Turns the options under Less input lag off.	Rend les mouvements plus fluides. Le jeu lui-même ne change pas. Cela ajoute un peu de retard aux commandes, et tu peux voir des défauts. Coupe les options de Réponse plus rapide.
+fr	Shows you how close a boss is to dying, with its name, at the top of the screen.	Montre combien il reste à un boss, avec son nom, en haut de l'écran.
+fr	Turn this off if bright flashes bother your eyes. Small ones, like on enemies you hit, stay.	Coupe-les si les flashs te gênent les yeux. Les petits, comme sur les ennemis touchés, restent.
+fr	Normal is as big as fits without stretching. Stretch to fill covers the whole screen, which can look wider. Integer scale gives you the most even pixels, with a frame around the picture.	Normale est aussi grande que possible sans être étirée. Étirée remplit tout l'écran et peut paraître plus large. Pixels entiers donne les pixels les plus réguliers, avec un cadre autour de l'image.
+fr	Full shows 8 extra pixels at each side that arcade monitors usually hid. Some games have rough edges there, and Metal Slug 5 can flicker black.	Entier montre 8 pixels de plus de chaque côté, que les moniteurs d'arcade cachaient souvent. Certains jeux y ont des bords irréguliers, et Metal Slug 5 peut y clignoter en noir.
+fr	Cropped (304x224)	Coupé (304x224)
+fr	Full (320x224)	Entier (320x224)
+fr	Gives you brighter highlights if you have an HDR screen. It looks best with a CRT shader. Set the brightness in the game's menu, under Display, Advanced.	Donne des lumières plus vives sur un écran HDR. C'est plus beau avec un shader CRT. Règle la luminosité dans le menu du jeu, dans Image, Avancé.
+fr	Shows you how long it takes until a button press is on the picture. Your screen adds a little on top of that.	Montre le temps entre un bouton appuyé et l'image. Ton écran en ajoute un peu.
+fr	Turns the whole game up or down.	Règle le son de tout le jeu.
+fr	Turns the music up or down.	Règle le son de la musique.
+fr	Turns the sound effects and voices up or down.	Règle le son des effets et des voix.
+fr	Lets you play with your own music. Put Ogg, MP3, FLAC or WAV files in the game's soundtrack folder. Give a file the name of a song to replace that song (songs.txt there lists them). Any other music plays one file after another.	Joue avec ta propre musique. Mets des fichiers Ogg, MP3, FLAC ou WAV dans le dossier soundtrack du jeu. Donne à un fichier le nom d'un morceau pour le remplacer (songs.txt, dans ce dossier, en a la liste). Toute autre musique est jouée fichier après fichier.
+fr	Turn this on if the sound is harsh on headphones or good speakers. Softer takes off more than Soft.	À activer si le son est dur au casque ou sur de bonnes enceintes. Très doux en enlève plus que Doux.
+fr	Hold the shoot button instead of tapping it. In a Slug, Vulcan Fix comes first: with it on, holding still locks the angle.	Garde le bouton de tir appuyé au lieu de marteler. Dans un Slug, Canon verrouillé passe avant : s'il est actif, garder appuyé bloque l'angle.
+fr	The button that makes your Slug charge and blow up. Pick D if jumping with Rapid fire on sets it off by accident: Shoot and Jump together no longer do it then. D is V on the keyboard and Y on a gamepad, unless you changed it.	Le bouton qui lance ton Slug en avant et le fait exploser. Choisis D si sauter avec Tir automatique la déclenche par accident : Tir et Saut ensemble ne la font alors plus. D est V au clavier et Y sur une manette, si tu ne l'as pas changé.
+fr	Lets you feel it in your controller when you fire and when you get hit.	Fait vibrer la manette quand tu tires et quand tu es touché.
+fr	Shows your button presses sooner, by skipping the few frames the game takes to react. It plays the same. It needs a fast PC, even more so with 2 or more frames. Auto uses as many as your PC can handle, up to 3. Turns 60fps off.	Montre tes commandes plus tôt, en sautant les quelques images que le jeu met à réagir. Le jeu ne change pas. Il faut un appareil rapide, surtout avec 2 images ou plus. Auto en utilise autant que ton appareil peut, jusqu'à 3. Coupe 60 images/s.
+fr	Shows your button presses about 8 ms sooner. It uses a bit more of your processor, and does nothing while Rapid fire is on. Turns 60fps off.	Montre tes commandes environ 8 ms plus tôt. Demande un peu plus au processeur, et ne fait rien quand Tir automatique est actif. Coupe 60 images/s.
+fr	Shows everything 17 ms sooner than the arcade machine did. It needs a fast PC, and turns itself off for a while if the picture can't keep up. Turns 60fps off.	Montre tout 17 ms plus tôt que la borne d'arcade. Il faut un appareil rapide ; s'arrête un moment si l'image ne suit pas. Coupe 60 images/s.
+fr	Saves for you at the start of each mission, so you can always go back to it. Load it from the launcher's Saves page. It never touches your own saves.	Sauvegarde au début de chaque mission : tu peux toujours y revenir. Charge-la depuis la page Sauvegardes du lanceur. Ne touche jamais à tes propres sauvegardes.
+fr	Lets you practice the same part again and again. Mark a spot with the \ key or the right shoulder button, and go back to it with Backspace or the left shoulder. Replay (the ] key, or click the right stick) shows your last try and hands you the controls when it ends.	Refais le même passage autant que tu veux. Marque un endroit avec la touche \ ou le bouton supérieur droit, et reviens-y avec Retour arrière ou le bouton supérieur gauche. La relecture (touche ], ou clic du stick droit) montre ton dernier essai et te rend les commandes à la fin.
+fr	Made a mistake? Hold R or the left trigger to go back, up to 90 seconds. Let go to play on from there.	Une erreur ? Garde R ou la gâchette gauche appuyée pour revenir en arrière, jusqu'à 90 secondes. Relâche pour rejouer à partir de là.
+fr	Hold Tab or the right trigger to hurry through a part you want to skip. The number is how much faster it goes, if your computer can keep up.	Garde Tab ou la gâchette droite appuyée pour passer vite un moment. Le nombre dit combien de fois plus vite, si ton appareil suit.
+fr	Shows which buttons you press, in the corner of the picture. Handy for practice and for videos.	Montre les boutons que tu appuies, dans un coin de l'image. Pratique pour s'entraîner et pour les vidéos.
+fr	Shows you exactly what can hit what, with boxes over the picture.	Montre exactement ce qui peut toucher quoi, avec des boîtes sur l'image.
+fr	Gives you a moment to get ready when you let go of rewind.	Te laisse un moment pour te préparer quand tu relâches le retour en arrière.
+fr	Lets you hear the game while you fast forward or rewind.	Fait entendre le jeu pendant l'avance rapide ou le retour en arrière.
+fr	Start every life with the weapon you pick.	Commence chaque vie avec l'arme que tu choisis.
+fr	Keep your special weapon for as long as you like. It never runs out.	Garde ton arme spéciale autant que tu veux. Elle ne s'épuise jamais.
+fr	Get a Slug whenever there isn't one around. Press D, which is V on the keyboard and Y on a gamepad unless you changed it.	Appelle un Slug quand il n'y en a pas. Appuie sur D : V au clavier et Y sur une manette, si tu ne l'as pas changé.
+fr	Your vehicle never breaks down, however often it gets hit.	Ton véhicule ne casse jamais, même souvent touché.
+fr	Take as long as you like. The clock never runs down.	Prends ton temps. Le compteur ne descend jamais.
+fr	Two Machine Guns	Deux mitrailleuses
+fr	The mode Pick a mission starts in. Easy gives you a Heavy Machine Gun that never runs out, and other weapons come with twice the ammo. Some enemies also attack less. Easy ends after Mission 4, unless you pick Mission 5. When you start the game yourself, you still choose on its own screen.	Le mode de Choisir une mission. Facile te donne une Heavy Machine Gun sans fin, et les autres armes ont deux fois plus de munitions. Certains ennemis attaquent aussi moins. Facile finit après la mission 4, sauf si tu choisis la mission 5. Quand tu lances le jeu toi-même, tu choisis toujours sur son propre écran.
+fr	Hard	Difficile
+fr	Easy	Facile
+fr	Choose red or white blood. The arcade machine had white.	Sang rouge ou blanc. La borne l'avait blanc.
+fr	The language you read in the game. Metal Slug 6 only has English and Japanese.	La langue des textes du jeu. Metal Slug 6 n'a que l'anglais et le japonais.
+fr	Brighter picture	Image plus claire
+fr	Makes this game as bright as the Neo Geo ones. Turn it off for the original, darker picture.	Rend ce jeu aussi clair que ceux de la Neo Geo. Coupe-le pour l'image d'origine, plus sombre.
+fr	Arcade black bars	Bandes noires de l'arcade
+fr	Turn this on for the thin black bars the arcade had at the top and bottom. Off shows you more of the level there.	Remet les fines bandes noires que l'arcade avait en haut et en bas. Sans elles, tu vois plus du niveau.
+fr	Hold the shoot button instead of tapping it.	Garde le bouton de tir appuyé au lieu de marteler.
+fr	Shows your button presses a little sooner. It does nothing while Rapid fire is on. Turns 60fps off.	Montre tes commandes un peu plus tôt. Ne fait rien quand Tir automatique est actif. Coupe 60 images/s.
+fr	Read the buttons later	Lire les boutons plus tard
+fr	Shows your button presses a little sooner, with almost no extra work for your computer. Turns 60fps off.	Montre tes commandes un peu plus tôt, presque sans travail en plus pour ton appareil. Coupe 60 images/s.
+fr	Lets you practice the same part again and again. Mark a spot with the \ key or the left trigger, and go back to it with Backspace or by clicking the left stick. Replay (the ] key, or click the right stick) shows your last try and hands you the controls when it ends.	Refais le même passage autant que tu veux. Marque un endroit avec la touche \ ou la gâchette gauche, et reviens-y avec Retour arrière ou un clic du stick gauche. La relecture (touche ], ou clic du stick droit) montre ton dernier essai et te rend les commandes à la fin.
+fr	Made a mistake? Hold R or the left trigger to go back, up to 90 seconds. Let go to play on from there. With the practice point on too, the left trigger rewinds and the \ key marks the spot.	Une erreur ? Garde R ou la gâchette gauche appuyée pour revenir en arrière, jusqu'à 90 secondes. Relâche pour rejouer à partir de là. Avec le point d'entraînement aussi, la gâchette gauche revient en arrière et la touche \ marque l'endroit.
+fr	As fast as it goes	Aussi vite que possible
+fr	Sound while fast forwarding	Son pendant l'avance rapide
+fr	Lets you hear the game while you fast forward.	Fait entendre le jeu pendant l'avance rapide.
+fr	Slug attack destroys all enemies	L'attaque du Slug détruit tous les ennemis
+fr	Press Slug attack to destroy every enemy on the screen.	Appuie sur Attaque du Slug pour détruire tous les ennemis à l'écran.
+fr	How hard the game is when you start with Pick a mission, Start there or Continue from last save. In a normal game, you choose it in the game itself.	Règle la difficulté quand tu commences par Choisir une mission, Commencer ici ou Reprendre la dernière sauvegarde. Dans une partie normale, tu la choisis dans le jeu.
+fr	Beginner	Débutant
+fr	More lives let you last longer before you have to continue.	Avec plus de vies, tu tiens plus longtemps avant de devoir continuer.
+fr	Choose red or white blood. The game comes with red.	Sang rouge ou blanc. Le jeu l'a rouge au départ.
+fr	Gives you more time on the clock. The game comes set to 60.	Donne plus de temps au compteur. Le jeu est réglé sur 60.
+fr	The language you read in the game. In German, French, Spanish and Italian, some of its menus stay in English. Takes effect the next time you start the game.	La langue des textes du jeu. En allemand, français, espagnol et italien, certains de ses menus restent en anglais. Compte au prochain démarrage du jeu.
+fr	German	Allemand
+fr	French	Français
+fr	Italian	Italien
+fr	Korean	Coréen
+fr	Chinese	Chinois
+fr	Full width lets you walk and shoot all the way across the wide picture. Original stops you where the original game did. 4:3 always uses Original.	Toute la largeur permet de marcher et de tirer dans toute l'image large. D'origine t'arrête là où le jeu d'origine le faisait. 4:3 utilise toujours D'origine.
+fr	Makes everything move more smoothly. The game itself plays the same. It adds a little input lag, and you may see glitches.	Rend les mouvements plus fluides. Le jeu lui-même ne change pas. Cela ajoute un peu de retard aux commandes, et tu peux voir des défauts.
+fr	Lets you feel the action in your controller. This is the game's own rumble.	Fait sentir l'action dans la manette. Ce sont les vibrations du jeu lui-même.
+fr	Frontal attack	Attaque frontale
+fr	Lets you do a frontal attack by pressing Shoot and Jump together. Your Special / Frontal attack button always does it.	Fait une attaque frontale quand tu appuies sur Tir et Saut ensemble. Ton bouton Spécial / Attaque frontale la fait toujours.
+fr	Hold Tab, or click and hold the right stick, to hurry through a part you want to skip. The number is how much faster it goes, if your computer can keep up.	Garde Tab appuyée, ou le stick droit enfoncé, pour passer vite un moment. Le nombre dit combien de fois plus vite, si ton appareil suit.
+fr	Frontal attack destroys all enemies	L'attaque frontale détruit tous les ennemis
+fr	Press Special / Frontal attack to destroy every enemy on the screen.	Appuie sur Spécial / Attaque frontale pour détruire tous les ennemis à l'écran.
+fr	Lets you open the makers' debug menu in the game, under Esc > Training > Advanced > Debug. It's mostly in Japanese, and things can break.	Permet d'ouvrir le menu de débogage des créateurs dans le jeu, dans Échap > Entraînement > Avancé > Débogage. Il est surtout en japonais, et des choses peuvent casser.
+fr	Get a Slug whenever there isn't one around. Press R3, or Backspace on the keyboard.	Appelle un Slug quand il n'y en a pas. Appuie sur R3, ou sur Retour arrière au clavier.
+fr	Nothing can hurt you, but falling into a pit or lava still costs a life.	Rien ne peut te blesser, mais tomber dans un trou ou dans la lave coûte toujours une vie.
+fr	Player 1 never runs out of lives.	Le joueur 1 n'est jamais à court de vies.
+fr	Your grenades never run out.	Tes grenades ne s'épuisent jamais.

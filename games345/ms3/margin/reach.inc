@@ -9,6 +9,7 @@
 // Original and Widescreen keep the cartridge's own limits; NEOGEOMP_REACH=0 keeps them in Extended too (recorded play
 // repeats exactly only with them).
 #include "../../margin/demo.h"
+#include "../../margin/foe.h"
 #include "bridge.h"
 
 namespace reach {
@@ -76,7 +77,7 @@ inline void shots(std::vector<uint8_t> &program, int pad, bool play) {
 
 inline bool known = false, wide = false; // The rectangles are the expected ones; now wide
 inline std::vector<uint8_t> lifts[2];    // The program's lift shapes: the cartridge's, and with more cells
-constexpr uint32_t kLifts = 0xf8812, kLiftsEnd = 0xf8884;
+constexpr uint32_t kUnder = 0xf87fe, kLifts = kUnder, kLiftsEnd = 0xf8884;
 
 inline void rect(std::vector<uint8_t> &program, int i, int l, int r) {
     const uint32_t a = kTable + 8 * i;
@@ -95,6 +96,7 @@ inline void mode(std::vector<uint8_t> &program, const uint8_t *ram) {
     const bool play = margin::demo::playing(ram);
     if (off && *off == '0') return;
     shots(program, pad, play);
+    foe::pad = play ? pad : 0;
     if (!known || wide == play) return;
     for (int i = 0; i < kRects; i++) rect(program, i, play ? 15 - pad : kLeft, play ? 305 + pad : kRight);
     std::copy(lifts[play].begin(), lifts[play].end(), program.begin() + kLifts);
@@ -141,6 +143,9 @@ inline void frame(std::vector<uint8_t> &program, uint8_t *ram) {
                 program[0xf8852 + 36 + i] = 0x5a;
             }
         }
+        // Before it comes down such a lift looks for a player under it, and waits: in this box, as wide as the old deck.
+        // It gets the same 5 cells, on the same side (in the mirrored big lift that is the left one, see lift.h).
+        if (pw(program, kUnder) == 0xffd0 && pw(program, kUnder + 4) == 64) word(kUnder + 4, 104);
         lifts[1].assign(program.begin() + kLifts, program.begin() + kLiftsEnd);
         for (int i = 0; i < kRects; i++)
             if (pw(program, kTable + 8 * i) != kLeft || pw(program, kTable + 8 * i + 4) != kWidth) return;
@@ -159,6 +164,12 @@ inline void frame(std::vector<uint8_t> &program, uint8_t *ram) {
         const int scroll = s16(rw(ram, obj + 0x14)), start = 2 * s16(rw(ram, obj + 0x32)),
                   end = start + 2 * pw(program, d + 8);
         if (end - start < 2 || end - start > 8192) continue;
+        // Mission 5's brain in the sky: a swaying body with ground on it, not a level. Beside it is only air: no ground
+        // goes on past its nose, and a walker keeps the game's own limits, where he stands safely
+        if (d == 0x9e726) {
+            any = true;
+            continue;
+        }
         // Mission 1's boss: the bridge begins at column 573; the sand under it is ground too, but a deadly one
         if (d == 0x2e088) edge = std::clamp(8 * 573 + scroll + 2, L, kLeft);
         uint8_t *ground = ram + obj + kGround;

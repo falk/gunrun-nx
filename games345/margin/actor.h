@@ -38,6 +38,7 @@ static_assert(std::atomic<int>::is_always_lock_free);
 
 struct Store {
     Sample slots[cap];
+    uint64_t stamp = 0; // layer.h, margin::stamps: the same number, the same samples
 
     const Sample *lookup(const Shape &s) const {
         for (auto &p : slots) {
@@ -54,6 +55,7 @@ struct Store {
             if (!seen) {
                 p.run = entry;
                 p.repeats.store(1, std::memory_order_release);
+                stamp = ++margin::stamps;
                 return;
             }
             if (std::memcmp(&p.run.witness, &entry.witness, sizeof(Shape))) continue;
@@ -61,9 +63,9 @@ struct Store {
             // A single conflict, including observing the same strip as a
             // natural end of a pose, permanently disqualifies this entry.
             if (std::memcmp(&p.run, &entry, sizeof(Entry)))
-                p.repeats.store(-1, std::memory_order_release);
+                p.repeats.store(-1, std::memory_order_release), stamp = ++margin::stamps;
             else if (seen < 10)
-                p.repeats.store(seen + 1, std::memory_order_release);
+                p.repeats.store(seen + 1, std::memory_order_release), stamp = ++margin::stamps;
             return;
         }
     }

@@ -51,7 +51,10 @@ void slug_menu_ask(int what); /* The question before the play area or the system
 int slug_menu_asking(void);
 int slug_menu_answer(void); /* once: 1 Continue, 2 Cancel */
 void slug_menu_drop(void);
+int slug_menu_is_open(void);
 int slug_menu_slot(void);
+const char *slug_menu_slot_line(int slot); /* "SLOT 3: EMPTY" */
+int slug_menu_state_locked(int load);       /* Save state (load: Load state) is locked in the menu now */
 void slug_menu_note(const char *text);
 void slug_menu_saved(void);
 void slug_menu_pad(int pad);                                  /* The hints name a gamepad's buttons, or the keys */

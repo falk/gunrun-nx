@@ -22,6 +22,7 @@ struct Look {
     float peak = 1000, paper = 200; // nits: the brightest, and what a plain white (the menu's) is
     int contrast = 5;               // 0 to 10; 5: the picture's own
     bool wide = false;              // stronger colours than the game's own
+    bool subtle = false;            // only the brightest parts above paper white; else the whole bright half
 };
 
 // ---- the screen
@@ -33,6 +34,9 @@ bool OfferStale(void *window);
 // How bright the system shows an ordinary white while HDR is on, in nits: gamescope (a Steam Deck) 400, Windows about
 // 200
 float UsualPaper();
+#ifdef __APPLE__
+Look Fits(Look look); // For each picture: what the screen can show of it now
+#endif
 
 class Presenter {
 public:
@@ -77,6 +81,10 @@ struct Numbers {
         elbow = ratio / (ratio - 1);
         offset = 1 - 0.5f * elbow / (elbow - 0.5f);
         wide = l.wide ? 1.0f : 0.0f;
+        if (l.subtle) { // the picture as an SDR screen has it; a full white at this many times paper white (negative: subtle)
+            own = paper;
+            elbow = -(paper + (peak - paper) * 0.35f) / paper;
+        }
     }
 };
 
@@ -90,7 +98,7 @@ uniform vec4 size;   // its size in its own pixels; its kind; 1: there is one
 uniform vec4 has;    // overlay, layer, menu
 uniform vec4 menuAt; // the menu's place
 uniform vec4 look;   // paper white, the picture's own, peak, gamma
-uniform vec4 curve;  // elbow, offset, 1: stronger colours; 0
+uniform vec4 curve;  // elbow (below 0: subtle, a full white's times paper white), offset, 1: stronger colours; 0
 uniform vec4 screen; // the window's size
 out vec4 colour;
 const vec3 r2020 = vec3(0.6274040, 0.3292820, 0.0433136), g2020 = vec3(0.0690970, 0.9195400, 0.0113612), b2020 = vec3(0.0163916, 0.0880132, 0.8955950);
@@ -110,7 +118,8 @@ vec3 plain(vec3 c) { return to2020(pow(c, vec3(2.2))) * look.x; }
 vec3 game(vec3 c) {
     vec3 lin = pow(clamp(c, 0.0, 1.0), vec3(look.w));
     float luma = dot(lin, vec3(0.2126, 0.7152, 0.0722));
-    lin *= luma > 0.5 ? (curve.y + luma * curve.x / (curve.x - luma)) / luma : 1.0 / (1.0 - luma);
+    float s = clamp((luma - 0.35) / 0.65, 0.0, 1.0); // (subtle)
+    lin *= curve.x < 0.0 ? 1.0 + (-curve.x - 1.0) * s * s : luma > 0.5 ? (curve.y + luma * curve.x / (curve.x - luma)) / luma : 1.0 / (1.0 - luma);
     vec3 nits = max(curve.z > 0.0 ? toWide(lin) : to2020(lin), vec3(0.0)) * look.y;
     float most = max(nits.r, max(nits.g, nits.b));
     return most > look.z ? nits * (look.z / most) : nits; // (its colour kept)

@@ -38,8 +38,16 @@ struct Language {
     const char *code; // as RECOMP_LANGUAGE and [launcher] language have it
     const char *name; // in its own words
 };
+// French: only on a phone for now, and for the tool that writes the phone's texts (tools/android_rows.cpp)
+#if defined(__ANDROID__) && !defined(RECOMP_FRENCH)
+#define RECOMP_FRENCH
+#endif
 // The languages there are tables for, English first
-inline constexpr Language kLanguages[] = {{"en", "English"}, {"pt-BR", "Português (Brasil)"}, {"es", "Español"}};
+inline constexpr Language kLanguages[] = {{"en", "English"}, {"pt-BR", "Português (Brasil)"}, {"es", "Español"}
+#ifdef RECOMP_FRENCH
+    , {"fr", "Français"}
+#endif
+};
 
 namespace detail {
     struct State {
@@ -99,6 +107,11 @@ inline std::string Known(std::string code) {
     if (primary == "es") {
         return "es";
     }
+#ifdef RECOMP_FRENCH
+    if (primary == "fr") {
+        return "fr";
+    }
+#endif
     return "";
 }
 
@@ -233,11 +246,17 @@ inline std::string TrFormat(const char *pattern, std::initializer_list<std::stri
 } // namespace recomp::i18n
 
 #include "i18n_es.h"
+#ifdef RECOMP_FRENCH
+#include "i18n_fr.h"
+#endif
 #include "i18n_pt_br.h"
 
 inline void recomp::i18n::detail::AddBuiltIn(State &state) {
     AddLocked(state, "pt-BR", kPortuguese, sizeof(kPortuguese) / sizeof(kPortuguese[0]));
     AddLocked(state, "es", kSpanish, sizeof(kSpanish) / sizeof(kSpanish[0]));
+#ifdef RECOMP_FRENCH
+    AddLocked(state, "fr", kFrench, sizeof(kFrench) / sizeof(kFrench[0]));
+#endif
 }
 
 namespace recomp {

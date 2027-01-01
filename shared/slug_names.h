@@ -18,7 +18,9 @@
 // The Training tab's rows in their order, for the menus and the launcher
 #define SLUG_TRAINING_ORDER                                                                                            \
     SLUG_MISSION, SLUG_PART, SLUG_START, "Frame advance", "Practice point", "Rewind", "Countdown after rewind",        \
-        "Fast forward", "Input display"
+        "Fast forward",                                                                                                \
+        "Fast forward speed", "Sound in fast forward and rewind", "Sound while fast forwarding",                       \
+        "Input display"
 // Display: one row for two keys (picture, integer_scale)
 #define SLUG_SIZE "Picture size"
 #define SLUG_SIZE_NORMAL "Normal"

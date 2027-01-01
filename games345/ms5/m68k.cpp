@@ -2,6 +2,7 @@
 #include "../slug_one_copy.h"
 #endif
 #include "../margin/leavers.h"
+#include "../margin/foe.h"
 #include "../margin/fps60.h"
 #include "neogeo.h"
 #include "normal/preclip.h"
@@ -563,6 +564,7 @@ void M68K::Execute(uint16_t op) {
 
     if (fps60::on && pc - 2 == 0x00CDFC)
         fps60::made(a[0] & 0xffff, a[6], d[0], d[7]); // A drawing of an object goes into the list
+    foe::step(bus, pc - 2, d, a, *this); // What leaves the picture
     if (leavers::on && pc - 2 == 0xCDFC) leavers::at(leavers::Store, &bus, a);
     if (leavers::on && pc - 2 == 0x1AAFC) leavers::at(leavers::Reject, &bus, a);
     if (leavers::on && pc - 2 == 0x299C) leavers::at(leavers::Free, &bus, a);

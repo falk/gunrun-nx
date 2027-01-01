@@ -1,4 +1,4 @@
-// 60fps (experimental) for 4 and 5 (from 3's, fps60/three): what the game's own drawing keeps for the second copy of it
+// 60fps for 4 and 5 (from 3's, fps60/three): what the game's own drawing keeps for the second copy of it
 // (shared60.cpp), and the calls.
 #pragma once
 #include <cstddef>

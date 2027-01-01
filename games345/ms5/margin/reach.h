@@ -13,6 +13,7 @@
 #include "../../margin/shots.h"
 #include "../../margin/early.h"
 #include "../../margin/demo.h"
+#include "../../margin/foe.h"
 
 namespace margin::reach {
 constexpr auto &limits = game.limits;
@@ -20,6 +21,19 @@ constexpr uint32_t kTable = limits.table, kGround = limits.ground;
 constexpr int kRects = limits.rects, kLeft = limits.left, kWidth = limits.width, kRight = kLeft + kWidth, kColumn = 128;
 // The rectangles are the expected ones; the last one too; now wide
 inline bool known = false, more = false, wide = false;
+// The boss of Mission 3's building: where he has shot a floor away, the next one comes up as a platform (the shape at
+// 53330: 24 cells from the old picture's edge on). Whoever stood left of that fell past it and out of the picture, so it
+// gets 5 more cells on the left. Its row then uses a longer stretch of the same cells (at 588A7) in the cartridge.
+constexpr uint32_t kFloor = 0x53330;
+constexpr uint16_t kOld[6] = {0, 0, 24, 1, 0x8000, 2}, kNew[6] = {0xfffb, 0, 29, 1, 0x8000, 0x588a7 - kFloor - 10};
+inline bool rises = false; // The shape is the expected one
+
+inline void shape(std::vector<uint8_t> &program, const uint16_t *words) {
+    for (int i = 0; i < 6; i++) {
+        program[kFloor + 2 * i] = uint8_t(words[i] >> 8);
+        program[kFloor + 2 * i + 1] = uint8_t(words[i]);
+    }
+}
 
 inline void rect(std::vector<uint8_t> &program, uint32_t a, int l, int r) {
     program[a] = uint8_t(unsigned(l) >> 8);
@@ -37,10 +51,12 @@ inline void mode(std::vector<uint8_t> &program, const uint8_t *ram) {
     margin::early::set(play ? pad : 0);
     demo::choose(program, ram, play);
     shots::frame(program, play ? pad : 0);
+    foe::pad = play ? pad : 0;
     if (!known || wide == play) return;
     const int l = play ? 15 - pad : kLeft, r = play ? 305 + pad : kRight;
     for (int i = 0; i < kRects; i++) rect(program, kTable + 8 * i, l, r);
     if (more) rect(program, limits.more, l, r);
+    if (rises) shape(program, play ? kNew : kOld);
     wide = play;
 }
 
@@ -59,6 +75,9 @@ inline void frame(std::vector<uint8_t> &program, uint8_t *ram) {
         for (int i = 0; i < kRects; i++)
             if (pw(program, kTable + 8 * i) != kLeft || pw(program, kTable + 8 * i + 4) != kWidth) return;
         more = limits.more && pw(program, limits.more) == kLeft && pw(program, limits.more + 4) == kWidth;
+        rises = true;
+        for (int i = 0; i < 6; i++) rises = rises && pw(program, kFloor + 2 * i) == kOld[i];
+        for (int i = 0; i < 29; i++) rises = rises && program[0x588a7 + i] == 0x5d;
         known = true;
     }
     mode(program, ram);
@@ -117,12 +136,35 @@ inline void frame(std::vector<uint8_t> &program, uint8_t *ram) {
         while (b >= from && !solid(b)) b--;
         if (a > to) continue; // No ground in this layer at all
         any = true;
+        // Mission 5's boss with the two heads: the platform's ground ends at -16 and 319. The ledges of the towers
+        // further out are no way on.
+        if (d == 0xdde02 && scroll == -1296) {
+            a = (-16 - scroll) >> 3;
+            b = (319 - scroll) >> 3;
+        }
         left = std::min(left, 8 * a + scroll + 2);
         right = std::max(right, 8 * b + 7 + scroll - 2);
     }
     if (!any) {
         left = L;
         right = R;
+        // Nothing but ground carried by objects (the lifts of Mission 3's building): a walker is stopped at their ends,
+        // never nearer than the game's own limit. Eight slots; a shape is {dx, dy, width, height} in columns of 8 pixels.
+        int a = 4096, b = -4096;
+        for (int i = 0; i < 8; i++) {
+            const uint32_t slot = 0xD4E6 + 0x2C * i, shape = rl(ram, slot + 0x26);
+            if (!shape || shape >= 0x100000 || (shape & 1)) continue;
+            const int width = pw(program, shape + 4), rows = s16(pw(program, shape + 6));
+            if (width <= 0 || width > 128 || rows <= 0) continue;
+            const int x = s16(rw(ram, slot + 0x1C)) + 8 * s16(pw(program, shape));
+            if (x + 8 * width <= -pad || x >= 320 + pad) continue;
+            a = std::min(a, x);
+            b = std::max(b, x + 8 * width);
+        }
+        if (a < b) {
+            left = std::min(kLeft, a + 2);
+            right = std::max(kRight, b - 3);
+        }
     }
     put(0, std::max(left, L), std::min(right, R));
 }

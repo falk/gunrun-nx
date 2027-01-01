@@ -6,7 +6,7 @@ a fork of Flycast.
 - `core/` what we added to the emulator core: wide picture, 60fps, the sides of still pictures
 - `player/` the program with the window, the menu and the sound
 - `flycast.patch` every line of the fork that we changed
-- `build.sh`, `linux.sh`, `linux.cmake` building
+- `build.sh`, `linux.sh`, `linux.cmake`, `mac.sh`, `android.sh` building
 
 ## Where it belongs
 
@@ -15,7 +15,7 @@ of `flycast.patch`, with its submodules. Put this folder into it as `ms6/`, and 
 `build.sh` lists what else it needs. The folders it expects can be set by environment variables.
 
 The translated program is made from your own `mslug6.zip` with the translator in that project. It is not in here, and the
-script we used to run it isn't yet either.
+script we used to run it isn't yet either. On a Mac, `tools/mac_six.py` does all of this.
 
 ## Licence
 

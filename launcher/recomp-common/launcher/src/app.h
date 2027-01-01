@@ -144,6 +144,7 @@ private:
     struct BigPictureState {
         bool on = false;
         bool was_full_screen = false;  // (the window before it: as it was again after)
+        bool leave_wanted = false, leave_open = false;  // (the box that asks how to leave: big_picture_leave)
         std::string id;                // the game shown ([big_picture] game)
         unsigned held = 0;             // (the gamepads' directions held, and when they next repeat)
         Uint64 repeat_at = 0;
@@ -166,6 +167,7 @@ private:
     enum { kBigLeft, kBigRight, kBigUp, kBigDown, kBigPlay, kBigVersion };
     BigPictureState big_picture_;
     void close_big_picture();
+    void big_picture_leave();
     void big_picture_frame();
     bool big_picture_event(const SDL_Event& event);
     void big_picture_pads();
@@ -195,6 +197,7 @@ private:
         std::string cover_name;          // (launcher::CollectionGame::cover_name, or "": its name)
         std::string series;              // a collection's game's series (launcher::CollectionGame::series), or ""
         std::string released, added, hardware;  // (launcher::CollectionGame's: for sorting and the hardware choice)
+        std::string blurb;               // (launcher::CollectionGame::blurb, for Big Picture)
         std::string orientation;         // (launcher::CollectionGame's: "Tate", "Yoko" or "", for the screen choice)
         std::string mod_of;              // the id of the game it is a mod or a version of (launcher::CollectionGame::mod_of,
                                          // version_of), or ""
@@ -451,6 +454,7 @@ private:
     void give_shared();  // (a game new to the collection: what the others have of a shared feature)
     void set_preset(const std::string& preset);
     void set_feature(Slot& slot, size_t index, int value);
+    void ask_for_coin(const Slot* one, const std::string& name, int value);
     void set_shared(size_t index, int value, bool everyone = false);
     int shared_value(size_t index) const;
     std::vector<std::string> own_settings(size_t which, bool same);
@@ -491,6 +495,22 @@ private:
     std::string rom_look_;                      // (what the folders held at the last look)
     std::atomic<bool> find_quiet_{false};
     std::string find_folder_;                   // (the folder looked in, if it was one)
+    // Why a game can't be played yet, for each that the last search found nothing usable for
+    struct RomNote {
+        size_t which;
+        std::string why;
+        bool there = false;  // a file was there, so this isn't only about its name
+    };
+    std::vector<RomNote> rom_notes_, new_rom_notes_;  // (the second under mutex_: a thread's, taken by frame())
+    bool new_rom_notes_ready_ = false;                // (under mutex_)
+    std::string find_said_;                           // (under mutex_) what is wrong with the one file that was dropped, if anything
+    std::mutex rom_log_mutex_;
+    // The notes as lines, without the games that play by now. `there`: only those with a file (`count`: how many)
+    std::string rom_words(bool there = false, int* count = nullptr) const;
+    std::string file_empty_words(size_t which) const;  // for a game with no file: why the search didn't take the one that is there
+    void rom_notes_row(float width, bool separator);
+    std::string rom_log_head(const std::vector<std::filesystem::path>& folders) const;
+    void write_rom_log(std::string text);
     void first_roms(float inner);
     uint64_t rom_look_at_ = 0;
     int first_step_ = -1;                       // the first start: 0 where the ROMs are, 1 what was found, 2 the shared file, 3 done
@@ -743,10 +763,16 @@ private:
     float message_banner(float width, bool below_another);
 #endif
     bool update_tried_ = false;  // (an install was begun: if it fails, the banner stays to say so)
-    void show_update();          // (to the first page, where the update card is)
+    // Checking for a new version, what is new in it, and getting it: one window, from the button at the top, the update
+    // card, the Online page and Big Picture
+    void show_update();
+    void update_window();
+    bool update_wanted_ = false, update_open_ = false;
+    bool update_in_bar_ = false;  // (the top bar had room for the button: the strip under the tabs is not needed)
 #endif
     // A newer version is out (or being installed): the Games row's dot, and the Online page's prompt
     bool update_news() const;
+    bool update_shown() const;  // (its window is open: Big Picture leaves it the keys and the gamepad)
 
     const launcher::Collection* collection_ = nullptr;  // a collection's launcher's (a port's: none)
     SDL_Window* window_;
@@ -840,6 +866,7 @@ private:
     std::atomic<bool> finding_{false};  // looking in a folder for the games' files
     std::thread finder_;
     // A game's file found on a thread, with its check
+    struct RomSearch;  // (what a search tried, for the notes and the log)
     struct FoundBeside {
         size_t which;
         std::string path;
@@ -876,6 +903,7 @@ private:
     std::chrono::steady_clock::time_point borders_looked_{};
     void more_shaders_row(float width);
     void border_rows(float width);
+    void music_folder_row(float width);
     bool own_shader_feature(const recomp::FeatureInfo& info) const;
     // The rows under the feature: Your own preset and the folder's (set_choice chooses the feature's own choice)
     void own_shader_rows(float width, const FeatureRow& feature, const std::function<void(int)>& set_choice);
@@ -963,6 +991,7 @@ private:
     bool pad_setup_shown_ = false;    // the Controllers page drew the setup in the last frame
     Uint64 pad_setup_since_ = 0;      // when the step began (ten seconds with nothing pressed skips it)
     std::string bind_note_;           // what a left stick push did while an action waited (App::capture)
+    int bind_note_row_ = -1;  // the action it is about: said in its row (-1: below them all)
     std::string pad_setup_note_;      // what the last setup did, shown by its row
     SDL_JoystickID pad_setup_note_pad_ = 0;
     std::map<std::string, std::string> pad_defaults_;  // a controller's mapping as it was before a setup (by GUID), to go back to

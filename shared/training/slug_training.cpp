@@ -9,13 +9,16 @@
 #include "slug_train_menu.h"
 #include "settings.h"
 #include "slug_nc.h"
+#include "../slug_debug.h"
 #include "slug_attack.h"
 #include "shared/training_tools.h"
+#include "../slug_buttons.h"
 #include "../slug_capture.h"
 #include "../slug_capture12.h"
 #include "../slug_capture_menu.h"
 #include "../slug_names.h"
 #include "../slug_training_list.h"
+#include "../slug_fast_sound.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -101,7 +104,8 @@ std::vector<recomp::FeatureInfo> Mine() {
     slugnc::Features(list);
     /* The order 3, 4 and 5's menu has them in: MenuRank */
     static const char *const order[] = {"resume_countdown", "vulcan_fix", "overlay_opacity", "input_display",
-        "practice_point", "rewind", "rewind_countdown", "fast_forward"};
+        "practice_point", "rewind", "rewind_countdown", "fast_forward",
+        "fast_forward_speed", "fast_forward_sound"};
     const auto rank = [](const recomp::FeatureInfo &feature) {
         return std::find_if(std::begin(order), std::end(order), [&](const char *n) { return feature.name == n; }) -
             std::begin(order);
@@ -207,7 +211,8 @@ bool pointSet;
 port::TrainingTools<ng_input_t> tools;
 std::string note;
 int noteFrames;
-bool fastNow, quietNow;
+bool fastNow, quietNow, backNow, loudNow;
+slugsound::FastSound fastSound;
 int countdownLeft;
 uint32_t inputsNow;
 bool resumeAsked;
@@ -319,6 +324,8 @@ uint32_t scripted(long frame) {
                     : w == "begin"    ? (1u << 17)
                     : w == "alloff"   ? (1u << 18)
                     : w == "attack"   ? (1u << 19)
+                    : w == "speedrun" ? (1u << 21)
+                    : w == "bossrush" ? (1u << 22)
                                       : 0;
                 held.push_back(h);
             }
@@ -345,16 +352,16 @@ int stepHeld, exitCode;
 long frameShown;
 uint32_t toolsWere;
 
-void attack() { /* A run: a new game from power-on, or by way of the go-between */
-    if ((exitCode = slugattack::RestartToBegin())) return;
-    slugnc::BeginAttack();
+void attack(int kind) { /* A run: a new game from power-on, or by way of the go-between */
+    if ((exitCode = slugattack::RestartToBegin(kind))) return;
+    slugnc::BeginAttack(kind);
     pointSet = stopped = false;
     resetWanted = true;
 }
 
 /* ---- the menu's rows ---- */
 size_t menuFirst, menuCount;
-int frameCommand = -1, beginCommand = -1, attackCommand = -1;
+int makersCommand = -1, frameCommand = -1, beginCommand = -1, attackCommand = -1;
 bool onTheWay, picking;
 int wayFrames;
 std::chrono::steady_clock::time_point wayBegan;
@@ -373,7 +380,7 @@ void slug_train_init(const slug_board *b) {
         const char *from = getenv("SLUG_FROM"); /* The place in it: start_point's number */
         slugnc::BeginNow(start[0] - '0', from ? atoi(from) : 0);
     }
-    if (slugattack::Asked()) slugnc::BeginAttack();
+    if (slugattack::Asked()) slugnc::BeginAttack(slugattack::AskedKind());
     slug_train_power();
 }
 
@@ -451,6 +458,7 @@ void slug_train_load(FILE *file) {
 }
 
 void slug_train_lost(void) {
+    fastSound.Lost();
     picking = false;
     cap12_lost();
     stopped = false;
@@ -471,7 +479,7 @@ static void boxesLog() {
 
 int slug_train_frame(long frame, ng_input_t *in) {
     if (!pictureLate) boxesLog();
-    fastNow = quietNow = false;
+    fastNow = quietNow = backNow = false;
     countdownLeft = 0;
     inputsNow = in->p1;
     const bool attacking = slugattack::On();
@@ -488,7 +496,8 @@ int slug_train_frame(long frame, ng_input_t *in) {
     }
     if (pressed & (1u << 18)) /* tests: every tool turned off, as in the menu */
         for (const recomp::FeatureInfo &f : Features()) set(f.name.c_str(), 0);
-    if (pressed & (1u << 19)) attack();
+    if (const uint32_t run = pressed & (1u << 19 | 1u << 21 | 1u << 22))
+        attack(run & 1u << 22 ? slugattack::kBossRush : run & 1u << 21 ? slugattack::kSpeedrun : slugattack::kScoreRun);
     if (const std::string words = slugattack::Said(); !words.empty()) host.Note(words, 180);
     if (slugattack::Over()) {
         using namespace slugattack;
@@ -496,7 +505,7 @@ int slug_train_frame(long frame, ng_input_t *in) {
         switch (Buttons((p & 1 ? kUp : 0) | (p & 2 ? kDown : 0) | (p & 4 ? kLeft : 0) | (p & 8 ? kRight : 0) |
             (p & 0x30 || in->start1 || all & (1u << 20) ? kYes : 0))) {
         case kAgain:
-            attack();
+            attack(Which());
             break;
         case kTitle:
             if (!(exitCode = RestartToTitle())) resetWanted = true;
@@ -508,14 +517,17 @@ int slug_train_frame(long frame, ng_input_t *in) {
         pressed &
             (kToolStop | port::kToolRewind | port::kToolFast | port::kToolPointBack | port::kToolPointSet |
                 port::kToolReplay)) {
-        host.Note("NOT IN SCORE ATTACK", 90);
+        host.Note(slugattack::NotHere(), 90);
     }
     const slugattack::Hold hold =
         slugattack::Held(); /* One player and one credit; and while the box is open the game gets nothing */
-    if (hold.others) in->p2 = in->start2 = in->select2 = in->coin1 = in->coin2 = in->test = 0;
+    slugattack::Second(in->start2 != 0);
+    if (hold.others) in->p2 = in->start2 = in->select2 = in->test = 0;
+    if (hold.coins) in->coin1 = in->coin2 = 0;
     if (attacking) slugattack::Used(false, get("vulcan_fix") != 0); /* Rapid fire: slug_qol12.cpp */
     if (hold.start) in->start1 = 0;
     if (hold.all) in->p1 = in->select1 = 0;
+    slugnc::MakersKeys(in);
     inputsNow = in->p1;
     /* A game being run unseen to where the player begins: a picture now and then, no sound, as fast as the machine goes
      */
@@ -589,8 +601,10 @@ int slug_train_frame(long frame, ng_input_t *in) {
         quietNow = true;
         return 1;
     }
+    tools.heard = get("fast_forward_sound") != 0;
     const auto f = tools.Step(host, now, held, pointOn, rewindOn, fastOn, get("rewind_countdown"));
     fastNow = f.fast;
+    backNow = f.rewinding;
     if (f.hold || f.rewinding) {
         quietNow = true;
         return 1;
@@ -622,9 +636,27 @@ void slug_train_amend(const ng_input_t *in) {
     inputsNow = in->p1;
 }
 
-int slug_train_fast(void) { return fastNow; }
+int slug_train_fast(void) {
+    return fastNow ? port::kFastForwardTimes[get("fast_forward_speed") % std::size(port::kFastForwardTimes)] : 0;
+}
 
 int slug_train_quiet(void) { return quietNow; }
+
+size_t slug_train_sound(int16_t *io, size_t count, size_t room, int ran, long waiting) {
+    constexpr uint32_t rate = 55555; /* NG_AUDIO_RATE */
+    loudNow = false;
+    const bool on = get("fast_forward_sound") && !slugattack::On();
+    if (!on && !fastSound.Used()) return count;
+    using slugsound::Now;
+    const Now now = backNow ? Now::Back : fastNow ? Now::Fast : quietNow || !ran ? Now::Still : Now::Plays;
+    loudNow = on && (backNow || fastNow || fastSound.Busy());
+    count = fastSound.Step(on, now, ran, slug_run_frame, get("rewind"), io, count, room, rate, waiting,
+        rate * 60 / 1000, slug_train_fast());
+    loudNow = loudNow && count;
+    return count;
+}
+
+int slug_train_loud(void) { return loudNow; }
 
 int slug_train_replaying(void) { return tools.replaying; }
 
@@ -690,7 +722,7 @@ const uint32_t *slug_overlay(int *w, int *h) {
         const std::string run = onTheWay ? std::string() : slugattack::Readout();
         if (!run.empty()) hud.Text(0.015f, 0.955f, -1, run, 0xFFFFFFFFu); /* below: the clock is above */
         slugattack::Draw(hud);
-        if (stopped) hud.Note(("FRAME " + std::to_string(frameShown)).c_str());
+        if (stopped) hud.Note(("FRAME " + std::to_string(slug_run_frame)).c_str());
     }
     if (noteFrames <= 0) {
         if (const char *words = cap_note()) {
@@ -706,20 +738,22 @@ const uint32_t *slug_overlay(int *w, int *h) {
     return any ? hud.pixels.data() : nullptr;
 }
 
+void slug_train_say(const char *words) { host.Say(words); }
+
 void slug_train_menu_closed(void) {
     load();
     resumeAsked = get("resume_countdown") != 0;
 }
 
 const char *slug_bind(int tool, int pad, int player) {
-    static const char *const name[5] = {"rewind", "point_back", "point_set", "fast_forward", "point_replay"};
-    static std::string value[5][2][2];
+    static const char *const name[SLUG_BINDS] = {SLUG_BIND_NAMES};
+    static std::string value[SLUG_BINDS][2][2];
     static bool read;
     if (!read) {
         read = true;
         recomp::Ini ini(settingsPath());
         ini.load();
-        for (int t = 0; t < 5; t++)
+        for (int t = 0; t < SLUG_BINDS; t++)
             for (int p = 0; p < 2; p++) {
                 value[t][0][p] = ini.get(p ? "keyboard2" : "keyboard1", name[t]);
                 value[t][1][p] = ini.get(p ? "gamepad2" : "gamepad1", name[t]);
@@ -756,7 +790,8 @@ void slug_tools_clear(void) {
 
 static bool ChangesGame(const recomp::FeatureInfo &feature) {
     static const char *const no[] = {"resume_countdown", "overlay_opacity", "input_display", "practice_point", "rewind",
-        "rewind_countdown", "fast_forward"};
+        "rewind_countdown", "fast_forward",
+        "fast_forward_speed", "fast_forward_sound"};
     return feature.category != "Hit boxes" &&
         std::none_of(std::begin(no), std::end(no), [&](const char *n) { return feature.name == n; });
 }
@@ -808,22 +843,27 @@ void AddTrainingRows(recomp::MenuConfig &mc) {
     mc.pages.push_back({"Hit boxes", recomp::layout::kTraining,
         "Boxes over the picture that show what can hit what. You can turn each kind on or off and change its color.",
         false});
-    if (const char *title, *words; slugnc::Command(title, words)) {
-        attackCommand = static_cast<int>(mc.commands.size());
-        mc.commands.push_back({recomp::layout::kGame, title, words});
-    }
+    attackCommand = static_cast<int>(mc.commands.size());
+    for (const char *page, *title, *words; slugnc::Command(mc.commands.size() - static_cast<size_t>(attackCommand), page, title, words);)
+        mc.commands.push_back({page, title, words});
+    mc.pages.push_back({SLUG_RUSH_TITLE, recomp::layout::kGame, SLUG_RUSH_PAGE_WORDS, false});
     beginCommand = static_cast<int>(mc.commands.size());
     mc.commands.push_back({recomp::layout::kTraining, SLUG_START, SLUG_START_WORDS});
     frameCommand = static_cast<int>(mc.commands.size());
     mc.commands.push_back({recomp::layout::kTraining, "Frame advance",
-        "Pauses the game so you can go through it one frame at a time. Press O, Tab or the right trigger for the next "
-        "frame, or hold it to keep going. The frame's number is at the bottom of the picture. P, or this row again, "
+        "Pauses the game so you can go through it one frame at a time. Press O (your step hotkey), Tab or the right trigger for the next "
+        "frame, or hold it to keep going. The frame's number is at the bottom of the picture. P (your pause hotkey), or this row again, "
         "lets the game run on."});
+    mc.pages.push_back({slugdebug::kPage, recomp::layout::kTraining, slugdebug::kPageWords, false});
+    if (slugnc::MakersMenu()) {
+        makersCommand = static_cast<int>(mc.commands.size());
+        mc.commands.push_back({slugdebug::kPage, slugdebug::kOpen, slugdebug::kOpenWords});
+    }
 }
 
 bool TrainingCommand(int id) {
-    if (id >= 0 && id == attackCommand) {
-        attack();
+    if (attackCommand >= 0 && id >= attackCommand && id < beginCommand) {
+        attack(id - attackCommand);
         return true;
     }
     if (id == beginCommand) {
@@ -831,9 +871,13 @@ bool TrainingCommand(int id) {
         resetWanted = true;
         return true;
     }
+    if (makersCommand >= 0 && id == makersCommand) {
+        slug_train_makers();
+        return true;
+    }
     if (id != frameCommand) return false;
     if (slugattack::On()) {
-        slugattack::Say("NOT IN SCORE ATTACK");
+        slugattack::Say(slugattack::NotHere());
         return true;
     }
     stopped = !stopped;
@@ -844,3 +888,14 @@ void ResetTraining() {
     for (const recomp::FeatureInfo &feature : Features()) set(feature.name.c_str(), 0);
 }
 } // namespace slug
+
+extern "C" void slug_train_makers(void) {
+    if (!slugnc::MakersMenu())
+        slugattack::Say(slugdebug::kOpenNone);
+    else if (slugattack::On())
+        slugattack::Say(slugattack::NotHere());
+    else if (get("debug_menu") <= 0)
+        slugattack::Say(slugdebug::kOpenOff);
+    else
+        slugnc::OpenMakers();
+}

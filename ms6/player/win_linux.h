@@ -14,10 +14,14 @@
 #include <climits>
 #include <mach-o/dyld.h>
 #include <pthread/qos.h>
-// The program's own folder. SDL_GetBasePath gives an app bundle's Resources folder for a program in it
+inline std::string programFile() {
+	char at[PATH_MAX], real[PATH_MAX]; uint32_t size = sizeof at; return _NSGetExecutablePath(at, &size) != 0 || !realpath(at, real) ? "" : real;
+}
+// The program's own folder, or the one its app is in (tools/mac_app.py). SDL_GetBasePath gives an app bundle's Resources folder for a program in it
 inline std::string programFolder() {
-	char at[PATH_MAX], real[PATH_MAX]; uint32_t size = sizeof at; if (_NSGetExecutablePath(at, &size) != 0 || !realpath(at, real)) return "./";
-	const std::string s = real; return s.substr(0, s.rfind('/') + 1);
+	std::string s = programFile(); if (s.empty()) return "./";
+	if (const size_t app = s.find(".app/Contents/MacOS/"); app != s.npos) s.resize(app);
+	return s.substr(0, s.rfind('/') + 1);
 }
 #else
 #include <sys/syscall.h>

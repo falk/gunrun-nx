@@ -1,4 +1,4 @@
-// Metal Slug 6, 60fps (experimental): the game makes 30 steps a second; between two of them the last drawing list is drawn once more with everything that
+// Metal Slug 6, 60fps: the game makes 30 steps a second; between two of them the last drawing list is drawn once more with everything that
 // moved evenly put half its way back. Drawing only: the game's memory, time and sound are never touched. Filled by ms6_half.inc, used by gles.cpp
 #pragma once
 #include <cstdint>

@@ -31,6 +31,7 @@ void LoadOptions();                          // options.txt, before the window o
 void StartMenu(MenuHost host, int shape);
 void EndMenu();
 bool MenuStep();                             // the game's thread, at every picture and while it is held: true = held
+void CrtFocus(void* window, bool here);     // on a CRT: the player goes to another window or comes back
 int MenuShape();                             // Screen shape chosen for the next start
 void MenuTest(const std::string& keys);
 bool MenuShot(const std::string& file);

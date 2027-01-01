@@ -275,7 +275,24 @@ static int x_city_phase(EdgeMap *p, MS2MapInfo m, int k) {
     return 0;
 }
 
+// The way out of Mission 4's marsh: the houses behind it end under the gate, and their next map (0x3415c8, column 194
+// of the street) comes a screen later. On the right it is there already.
+static int x_marsh_gate(const EdgeMap *p, int x, int line, uint32_t *pixel) {
+    const EdgeMap *street = &planes[0];
+    int u = x - street->x - 194 * 16;
+    if (p->m.map != 0x33b4c8 || street->m.map != 0x33bcc8 || street->frame != ng_frame_start || u < 10 * 16) return 0;
+    unsigned pen = x_temple_tex(0x3415c8, 36, u, line - street->y + 48);
+    if (pen) *pixel = s_pens[s_pal_bank][pen];
+    return 1;
+}
+
 static int x_start34(const EdgeMap *p, int u, int y, uint32_t *pixel) {
+    if (p->m.map == 0x335d48 && y >= 256 && u >= 80 * 16 && u < 88 * 16) {
+        // The way down after the bus: the street's lower stones begin at column 88. Left of it they go on turned round.
+        unsigned pen = x_temple_tex(p->m.map, p->m.height, 176 * 16 - 1 - u, y);
+        if (pen) *pixel = s_pens[s_pal_bank][pen];
+        return 1;
+    }
     if (u >= 0 || u < -48) return 0;
     int x, d = -u - 1;
     switch (p->m.map) {

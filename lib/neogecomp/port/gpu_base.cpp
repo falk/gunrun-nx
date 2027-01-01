@@ -705,7 +705,7 @@ void GpuBase::BuildBackdrop(SDL_GPUCommandBuffer *cmd, SDL_GPUGraphicsPipeline *
     m_bdShown = m_bd[2];
 }
 
-void GpuBase::Upload(SDL_GPUTexture *&texture, int &haveW, int &haveH, const uint32_t *pixels, int width, int height) {
+void GpuBase::Upload(SDL_GPUTexture *&texture, int &haveW, int &haveH, const uint32_t *pixels, int width, int height, int from, int to) {
     if (!texture || width != haveW || height != haveH) {
         if (texture) {
             SDL_ReleaseGPUTexture(m_device, texture);
@@ -713,21 +713,30 @@ void GpuBase::Upload(SDL_GPUTexture *&texture, int &haveW, int &haveH, const uin
         texture = MakeTexture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, width, height, SDL_GPU_TEXTUREUSAGE_SAMPLER);
         haveW = width;
         haveH = height;
+        to = -1;
     }
-    const uint32_t bytes = static_cast<uint32_t>(width) * height * 4;
-    std::memcpy(MapUpload(bytes), pixels, bytes);
+    if (to < 0) {
+        from = 0;
+        to = height;
+    }
+    if (from >= to) {
+        return;
+    }
+    const uint32_t bytes = static_cast<uint32_t>(width) * (to - from) * 4;
+    std::memcpy(MapUpload(bytes), pixels + static_cast<size_t>(from) * width, bytes);
     SDL_UnmapGPUTransferBuffer(m_device, m_upload);
     SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(m_device);
     SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(cmd);
-    UploadRows(copy, texture, 0, 0, width, height);
+    UploadRows(copy, texture, 0, from, width, to - from);
     SDL_EndGPUCopyPass(copy);
     SDL_SubmitGPUCommandBuffer(cmd);
 }
 
-void GpuBase::SetOverlay(const uint32_t *pixels, int width, int height) {
+void GpuBase::SetOverlay(const uint32_t *pixels, int width, int height, int from, int to) {
+    const bool was = m_overlayOn; // (while it is off, the texture isn't kept up)
     m_overlayOn = pixels != nullptr;
     if (pixels) {
-        Upload(m_overlay, m_overlayW, m_overlayH, pixels, width, height);
+        Upload(m_overlay, m_overlayW, m_overlayH, pixels, width, height, from, was ? to : -1);
     }
 }
 

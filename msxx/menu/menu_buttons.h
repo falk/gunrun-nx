@@ -3,10 +3,11 @@
 // Which of a gamepad's buttons open the in-game menu: the player's choice on the launcher's Controllers page, kept in
 // launcher.ini ([launcher] menu_button) and given to the games it starts in RECOMP_MENU_BUTTON, as the language is.
 //
-//   guide-stick   Guide, the left stick's click, or Start and Select together
-//   guide         Guide, or Start and Select together (the left stick's click is the game's)
+//   guide-stick   Guide, the left stick's click, or Select
+//   guide         Guide, or Select (the left stick's click is the game's)
 //   chord         Start and Select together only
 //
+// Select alone does while it is no other button of the player's (with Free play off it may be Coin).
 // Start and Select together always open it: on a Steam Deck or a Steam Machine, Steam often takes Guide. The keyboard's
 // keys (Esc, F1) are not this choice's. A port whose players should start with another of them builds both its game
 // and its launcher with RECOMP_MENU_BUTTON_DEFAULT set to its key (the launcher's LAUNCHER_MENU_BUTTON does that for
@@ -31,8 +32,8 @@ struct MenuButtonsChoice {
 };
 
 inline constexpr MenuButtonsChoice kMenuButtonsChoices[] = {
-    {MenuButtons::GuideStick, "guide-stick", "Guide, left-stick click or Start+Select"},
-    {MenuButtons::Guide, "guide", "Guide or Start+Select"},
+    {MenuButtons::GuideStick, "guide-stick", "Guide, left-stick click or Select"},
+    {MenuButtons::Guide, "guide", "Guide or Select"},
     {MenuButtons::Chord, "chord", "Start+Select only"},
 };
 

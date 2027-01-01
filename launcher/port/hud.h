@@ -57,6 +57,7 @@ public:
     static constexpr int kScale = 3;
     int width = 0, height = 0;
     std::vector<uint32_t> pixels; // red in the low byte, alpha in the high
+    int changedFrom = 0, changedTo = 0; // The rows the last Changed() that said so may have changed
 
     // A frame's writing begins: nothing written yet. `turn`: the words' turn on this picture, in degrees clockwise
     // (the Menu orientation: recomp-common/menu_turn.h), so they stand upright on a monitor turned on its side; the
@@ -72,6 +73,9 @@ public:
             height = h;
             m_turn = recomp::turn::Normal(turn);
             pixels.assign(static_cast<size_t>(w) * h, 0);
+            m_high = 0;
+            m_low = h;
+            m_whole = true;
             m_wordsBefore = "\x01"; // (drawn again)
         }
         m_drawn = false;
@@ -159,7 +163,21 @@ public:
             return false;
         }
         m_drawnOpacity = m_opacity;
-        std::fill(pixels.begin(), pixels.end(), 0u);
+        // Only the rows written on before are wiped: a running clock is drawn with every picture
+        const bool wide = m_turn != 0 || !m_custom.empty();
+        const int from = m_whole ? 0 : m_low, to = m_whole ? height : std::max(m_low, m_high);
+        std::fill(pixels.begin() + static_cast<size_t>(from) * width, pixels.begin() + static_cast<size_t>(to) * width, 0u);
+        m_whole = wide;
+        m_low = height;
+        m_high = 0;
+        const struct Told { // (once it is drawn)
+            Hud &hud;
+            int from, to;
+            ~Told() {
+                hud.changedFrom = hud.m_whole ? 0 : std::min(from, hud.m_low);
+                hud.changedTo = hud.m_whole ? hud.height : std::max(to, hud.m_high);
+            }
+        } told{*this, from, to};
         if (m_words.empty()) {
             return true;
         }
@@ -221,6 +239,7 @@ public:
         Changed();
         out.swap(pixels);
         m_wordsBefore = before;
+        m_whole = true; // (the rows known now are the other picture's)
         marks.swap(m_marks);
         note.swap(m_note);
         m_to = pixels.data();
@@ -439,9 +458,16 @@ private:
     std::vector<uint32_t> m_upright, m_turned; // (the words upright, and turned: m_turn)
     uint32_t *m_to = nullptr;                  // (where Box draws, m_toW x m_toH)
     int m_toW = 0, m_toH = 0;
+    int m_low = 0, m_high = 0; // (the rows written on; everything written has a Box or a Tint under it, but for Custom's)
+    bool m_whole = true;       // (they aren't known)
+    void Touched(int y, int h) {
+        m_low = std::min(m_low, std::clamp(y, 0, height));
+        m_high = std::max(m_high, std::clamp(y + h, 0, height));
+    }
     // A see-through box over what is drawn already (kept under 255, as PlateAlpha)
     void Tint(int x, int y, int w, int h, uint32_t colour) {
         const uint32_t a = colour >> 24;
+        Touched(y, h);
         for (int py = std::max(y, 0); a && py < std::min(y + h, m_toH); py++) {
             for (int px = std::max(x, 0); px < std::min(x + w, m_toW); px++) {
                 uint32_t &to = m_to[static_cast<size_t>(py) * m_toW + px];
@@ -456,6 +482,7 @@ private:
         }
     }
     void Box(int x, int y, int w, int h, uint32_t colour) {
+        Touched(y, h);
         for (int py = std::max(y, 0); py < std::min(y + h, m_toH); py++) {
             for (int px = std::max(x, 0); px < std::min(x + w, m_toW); px++) {
                 m_to[static_cast<size_t>(py) * m_toW + px] = colour;

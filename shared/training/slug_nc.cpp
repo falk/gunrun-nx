@@ -5,6 +5,7 @@
 #include "slug_nc.h"
 #include "slug_vulcan.h"
 #include "slug_attack.h"
+#include "../slug_debug.h"
 #include "../slug_names.h"
 #include "runtime/native68k.h"
 #include "runtime/runngun.h"
@@ -105,8 +106,22 @@ extern "C" int slug_hook(uint32_t pc) {
     return moved;
 }
 
+extern "C" int slug_debug_opened(void) { return board.featureWords[slugdebug::kOpened] != 0; }
+
 namespace slugnc {
 namespace {
+slugdebug::Opener makers;
+
+char slug_debug_game() { /* Which rows there are says which game it is */
+    static const char game = [] {
+        char g = 0;
+        for (const recomp::FeatureInfo &feature : ThisGame().features)
+            if (feature.name == "debug_menu") g = bus_peek16(0x108) == 0x0250 ? 'X' : '2';
+        return g;
+    }();
+    return game;
+}
+
 struct Words {
     const char *name, *title, *description;
 };
@@ -162,7 +177,9 @@ bool On() {
 
 /* Whether one that is on needs the hooks */
 bool Hooked() {
+    if (slugattack::Rush()) return true;
     if (slugattack::On()) return Get("vulcan_fix") > 0 && slugvulcan::Hooks(); /* The only one a run may have */
+    if (board.featureWords[slugdebug::kWritten] & slugdebug::kOurs) return true; /* 2: its makers' menu */
     for (const char *name : {"start_stage", "start_point", "start_weapon", "call_vehicle"})
         if (Get(name) > 0) return true;
     if (Get("vulcan_fix") > 0 && slugvulcan::Hooks()) return true;
@@ -287,20 +304,35 @@ void BeginNow(int mission, int point) {
     begins = true;
 }
 
-void BeginAttack() {
+void BeginAttack(int kind) {
     missionAsked = missionPlayed = 0;
-    if (ThisGame().command) ThisGame().command(0);
+    if (ThisGame().command) ThisGame().command(kind);
     begins = true;
 }
 
-bool Command(const char *&title, const char *&description) {
-    if (ThisGame().commands.empty()) return false;
-    title = ThisGame().commands[0].title.c_str();
-    description = ThisGame().commands[0].description.c_str();
+bool Command(size_t i, const char *&page, const char *&title, const char *&description) {
+    if (i >= ThisGame().commands.size()) return false;
+    page = ThisGame().commands[i].category.c_str();
+    title = ThisGame().commands[i].title.c_str();
+    description = ThisGame().commands[i].description.c_str();
     return true;
 }
 
 bool Picking() { return runngun::Picking(board); }
+
+void MakersKeys(ng_input_t *in) {
+    if (!board.ram) return;
+    const auto answer = makers.Step(board, slug_debug_game());
+    if (answer == slugdebug::Opener::kAsIs) return;
+    if (answer == slugdebug::Opener::kNotNow) slugattack::Say(slugdebug::kOpenNot);
+    in->p1 = answer == slugdebug::Opener::kPress ? NG_D : 0;
+    in->start1 = 0;
+    in->select1 = answer == slugdebug::Opener::kPress;
+}
+
+bool MakersMenu() { return slug_debug_game() != 0; }
+
+void OpenMakers() { makers.Ask(); }
 
 int Unseen(ng_input_t *in) {
     if (!begins && !Active()) return 0;
@@ -309,6 +341,10 @@ int Unseen(ng_input_t *in) {
     if (bits < 0 && Picking()) { /* The player's, and still on the way to the mission */
         board.featureWords[kAsked] = static_cast<uint32_t>(missionAsked);
         return 0;
+    }
+    if (bits < 0 && missionAsked && pointAsked && runngun::GameOn(board) && runngun::PointAhead(board)) {
+        std::memset(in, 0, sizeof *in); /* between two parts of the mission: still on the way to a later one */
+        return 1;
     }
     if (bits < 0) {
         begins = false;
@@ -330,7 +366,9 @@ void Before() {
         return;
     }
     See();
-    if (missionPlayed && runngun::MissionPlus(board) != static_cast<uint32_t>(missionPlayed)) missionPlayed = 0;
+    /* (0 between two parts of a mission too: the way to a later part goes on) */
+    const uint32_t mission = runngun::MissionPlus(board);
+    if (mission ? mission != static_cast<uint32_t>(missionPlayed) : !runngun::GameOn(board)) missionPlayed = 0;
     slug_hooking = begins || Hooked();
     was = On() || Get("vulcan_fix") > 0;
     kept = false;

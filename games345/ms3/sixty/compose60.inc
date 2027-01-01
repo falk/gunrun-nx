@@ -192,6 +192,7 @@ void sized(const uint32_t *in, std::vector<uint32_t> &out, int w) {
                 if (e.on && e.cover && e.base == ms3rom::fill.L[i].base) cover60[i] = covers60 = true;
     const auto mapped = [&](int x) { return map60[B + x]; };
     const bool plain60 = !(extended() && howto::on);
+    const auto bare = ms3rom::bare();
     for(int y=0;y<H;y++){
         auto *row=out.data()+w*y;
         for(int x=-pad;x<320+pad;x++){
@@ -261,7 +262,8 @@ void sized(const uint32_t *in, std::vector<uint32_t> &out, int w) {
             }
             if(fill&&!streams.overlay[y][B+x]){
                 auto q = streams.ring[2].live && !mapped(x) ? streams.ring[2].index[y][B + x] : 0u;
-                if (!q) q = streams.ring[1].live ? streams.ring[1].index[y][B + x] : 0u;
+                if (!q && (x < bare.first || x >= bare.second))
+                    q = streams.ring[1].live ? streams.ring[1].index[y][B + x] : 0u;
                 if (!q && streams.ring[0].live) q = streams.ring[0].index[y][B + x];
                 if (q) p = streams.shade(y, q);
                 if (x + pad >= view.right && x < 360) {

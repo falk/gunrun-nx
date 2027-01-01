@@ -23,7 +23,11 @@
 
 #define LIBRA_RUNTIME_OPENGL
 #include "../third_party/librashader.h"
+#include "../common/slug_shade_library.h"
 #include "slug_shade_vk.h"
+#ifdef __ANDROID__
+#include "../../slug_app.h"
+#endif
 
 namespace port {
 
@@ -55,6 +59,8 @@ namespace {
             const char *name = "librashader.dll";
 #elif defined(__APPLE__)
             const char *name = "librashader.dylib";
+#elif defined(__ANDROID__)
+            const char *name = "liblibrashader.so"; // An app's libraries begin with lib
 #else
             const char *name = "librashader.so";
 #endif
@@ -87,7 +93,16 @@ namespace {
             fprintf(stderr, "shader library: %s\n", object ? "loaded" : failed.c_str());
 #endif
             if (!object) {
+#ifdef _WIN32
+                const char *base = SDL_GetBasePath();
+                why = slug::WhyNoShaderLibrary(std::filesystem::u8path(base ? base : "").wstring());
+#else
+#ifdef __ANDROID__
+                why = std::string("this phone can't load the shader library (") + failed + ")";
+#else
                 why = std::string("no ") + name + " beside the game (" + failed + ")";
+#endif
+#endif
                 return false;
             }
             bool all = true;
@@ -357,6 +372,18 @@ bool Shading::Open(SDL_Window *window, std::string &error, const slughdr::Look *
         m_vsync = false;
         return true;
     }
+#ifdef __ANDROID__ // The app has one window, so OpenGL can't have another: Vulkan or nothing
+    if (hdr) {
+        std::string none;
+        const Library *library = TheLibrary(none);
+        if (!vulkan || (library && !library->vulkan.There())) {
+            error = "Vulkan can't draw your shaders here";
+            return false;
+        }
+        OpenLight(window, *hdr, error);
+        return m_vk != nullptr;
+    }
+#endif
     if (hdr && vulkan) {
         std::string none;
         const Library *library = TheLibrary(none);
@@ -431,6 +458,9 @@ bool Shading::OpenLight(SDL_Window *window, const slughdr::Look &look, std::stri
             m_vk = std::move(drawer);
             m_light = true;
             m_vsync = false;
+#ifdef __ANDROID__
+            slug_app_tell(SLUG_APP_HDR, 1);
+#endif
             return true;
         }
         if (drawer->offered || tries <= 1) {
@@ -469,6 +499,11 @@ void Shading::Close() {
         }
         m_links.clear();
         m_vk.reset(); // And its pictures
+#ifdef __ANDROID__
+        if (m_light) {
+            slug_app_tell(SLUG_APP_HDR, 0);
+        }
+#endif
         m_light = false;
         m_menu = 0;
         m_menuWidth = m_menuHeight = 0;
@@ -655,6 +690,23 @@ template <int Kind> void GL_CALL DeleteOne(GLuint name) {
     reinterpret_cast<void(GL_CALL *)(GLuint)>(theirs[3][Kind])(name);
 }
 
+#ifdef __ANDROID__
+// librashader has no black round the picture (clamp to border) in OpenGL ES, because 3.0 and 3.1 may not: a curved
+// monitor's corners were filled with its outermost pixels. Most phones can. The first four samplers it makes are for it.
+void(GL_CALL *setSampler)(GLuint, GLenum, GLint);
+bool borders;
+
+void GL_CALL SetSampler(GLuint name, GLenum what, GLint value) {
+    constexpr GLenum kWrapS = 0x2802, kWrapT = 0x2803;
+    constexpr GLint kToEdge = 0x812F, kToBorder = 0x812D;
+    if (borders && making && (what == kWrapS || what == kWrapT) && value == kToEdge &&
+        std::count_if(making->begin(), making->end(), [](const auto &one) { return one.first == kSamplers; }) <= 4) {
+        value = kToBorder;
+    }
+    setSampler(name, what, value);
+}
+#endif
+
 const void *Noted(const char *name) {
     struct Ours {
         const char *name;
@@ -685,6 +737,15 @@ const void *Noted(const char *name) {
         {"glDeleteShader", 3, kShaders, of(&DeleteOne<kShaders>)},
     };
     void *found = reinterpret_cast<void *>(SDL_GL_GetProcAddress(name));
+#ifdef __ANDROID__
+    if (found && !strcmp(name, "glSamplerParameteri")) {
+        setSampler = reinterpret_cast<decltype(setSampler)>(found);
+        borders = SDL_GL_ExtensionSupported("GL_EXT_texture_border_clamp") ||
+            SDL_GL_ExtensionSupported("GL_OES_texture_border_clamp") ||
+            SDL_GL_ExtensionSupported("GL_NV_texture_border_clamp");
+        return reinterpret_cast<const void *>(&SetSampler);
+    }
+#endif
     for (const Ours &one : ours) {
         if (found && !strcmp(one.name, name)) {
             theirs[one.way][one.kind] = found;
@@ -1243,7 +1304,7 @@ void Shading::Lay(uint32_t texture, int x, int y, int w, int h, int turn, bool b
     if (!m_program) {
         // The whole rectangle from three corners, the texture's first row at its top, turned
 #ifdef __ANDROID__
-        const char *version = "#version 300 es\nprecision mediump float;\n";
+        const char *version = "#version 300 es\nprecision highp float;\nprecision highp sampler2D;\n";
 #else
         const char *version = "#version 330 core\n";
 #endif
@@ -1309,7 +1370,7 @@ void Shading::BackdropPass(uint32_t from, int frameIndex, int w, int h, int turn
     }
     if (!m_bdProgram) {
 #ifdef __ANDROID__
-        const char *version = "#version 300 es\nprecision mediump float;\n";
+        const char *version = "#version 300 es\nprecision highp float;\nprecision highp sampler2D;\n";
 #else
         const char *version = "#version 330 core\n";
 #endif
@@ -1584,7 +1645,11 @@ void Shading::ShowHdr(const uint32_t *pixels, int width, int height, const SDL_F
         drawn = Draw(at.w, at.h, false, true); // none to draw with: the picture itself
     }
     const GLuint textures[4] = {drawn, overlay ? m_overlay : 0, m_layer, shade ? 0 : m_menu};
+#ifdef __APPLE__
+    const slughdr::Numbers n(slughdr::Fits(m_look));
+#else
     const slughdr::Numbers n(m_look);
+#endif
     const vk::Light numbers = {
         {static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(std::max(at.w, 1)),
             static_cast<float>(std::max(at.h, 1))},

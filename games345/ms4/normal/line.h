@@ -6,11 +6,13 @@
 #include "../../margin/actor.h"
 #include "../../margin/extras.h"
 #include "../margin/spin.h"
+#include "../../../shared/extended/extended.h"
 #include <cstring>
 
 namespace margin {
 // Before the sprites of a line are drawn
-inline void beforeSprites(const Screen &screen) {
+// unseen: a frame nobody sees, whose lines are not drawn
+inline void beforeSprites(const Screen &screen, bool unseen) {
     auto &stream = ms3edge::streams;
     const bool first = screen.line == screen.first;
     if (first) {
@@ -22,7 +24,7 @@ inline void beforeSprites(const Screen &screen) {
             fill.active = false;
     }
     // A still backdrop hangs on its first strip: the game can move that one anew every few lines
-    if (fill.active && screen.line < 256)
+    if (!unseen && fill.active && screen.line < 256)
         for (int i = 0; i < fill.n; i++) {
             const auto &layer = fill.L[i];
             static thread_local int top[kL];
@@ -39,6 +41,8 @@ inline void beforeSprites(const Screen &screen) {
     std::fill_n(fxedge::owner[screen.line & 1], 96, 0);
 }
 
+#include "../sixty/fast.inc"
+
 // The margin pixels of each locked scenery layer on the line being shown. colour(palette index, screen x) is that
 // colour now, anim the auto-animation counter
 template <class Colour> inline void showLayers(const Screen &screen, bool animOff, uint8_t anim, Colour colour) {
@@ -50,8 +54,10 @@ template <class Colour> inline void showLayers(const Screen &screen, bool animOf
     auto &F = fill;
     for (int i = 0; i < F.n; i++) {
         const auto &L = F.L[i];
+        if (fast60::layer(i, screen, tiles, mask, animOff, anim, colour)) continue;
         for (int j = 0; j < 2 * kS; j++) {
             const int sx = unslot(j);
+            if (!fast60::shown(sx)) continue;
             uint32_t out = 0;
             uint16_t lo, attr;
             int px, py;

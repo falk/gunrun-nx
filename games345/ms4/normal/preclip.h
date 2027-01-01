@@ -159,4 +159,21 @@ inline int resolve(uint64_t frame, int scan, const uint16_t *v, Extra (&out)[N],
     }
     return count;
 }
+
+// What resolve() finds out about the list on the screen (newestStep), nothing else: for a line that is not drawn. Not
+// for the first line of a frame, where resolve() may have to start afresh. Is there a clipped column needed(column)?
+template <class Needed> inline bool glance(uint64_t frame, const uint16_t *v, Needed needed) {
+    uint64_t seen = 0;
+    bool any = false;
+    for (uint64_t i = total; i-- > 0 && total - i <= kRing;) {
+        const auto &c = ring[i % kRing];
+        if (c.frame + 8 < frame) break;
+        if (c.clipped)
+            any |= needed(c);
+        else if (c.tick > seen && c.matches(v))
+            seen = c.tick;
+    }
+    if (seen) newestStep = seen;
+    return any;
+}
 } // namespace preclip

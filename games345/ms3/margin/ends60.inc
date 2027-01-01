@@ -15,6 +15,7 @@ struct End {
     const char *edge = nullptr; // How far past the map it begins on each line, a hex digit a line
     uint32_t map = 0;           // Another map the art is from (0: its own)
     int rows = 16;              // And how many rows high that one is
+    bool standing = false;      // Only while the wall before it stands (Layer::cut)
 };
 
 constexpr const char *mineEdge =
@@ -47,6 +48,12 @@ constexpr End ends[] = {
     {true, 0x22a5d0, 280, 336, 0, 336, End::Art, 493, 6, false, ringsEdge, 0x3bc080, 21},
     // Mission 3, the hall of lifts: the upper walkway and its rails go on past the map's end (a plain stretch of them)
     {true, 0x3b1ef0, 832, 896, 0, 112, End::Art, 624, 0, false},
+    // and its floor under them; the rails on the wall's foot turned round
+    {true, 0x3b1ef0, 832, 896, 208, 224, End::Turned, 831, 208, false},
+    {true, 0x3b1ef0, 832, 896, 224, 272, End::Art, 576, 224, false},
+    // Mission 3, under water: the two sunken towers that bar the way, turned round
+    {true, 0x246230, 1152, 1208, 0, 256, End::Turned, 1151, 0, false, nullptr, 0, 16, true},
+    {true, 0x246230, 2304, 2360, 0, 256, End::Turned, 2303, 0, false, nullptr, 0, 16, true},
     // Mission 5, the ship's corridor: the opening behind the shutter has a dark frame on its right as on its left, and
     // past
     // it the corridor's own plain wall
@@ -113,12 +120,25 @@ constexpr auto endKeys = [] {
     return k;
 }();
 
+// The rows of each key, in their order
+constexpr auto endRows = [] {
+    std::array<std::array<uint8_t, 17>, 256> k{}; // the number, then the rows
+    for (size_t i = 0; i < std::size(ends); i++) {
+        auto &of = k[endKey(ends[i].base)];
+        of[++of[0]] = uint8_t(i);
+    }
+    return k;
+}();
+
 inline const End *endat(const Layer &layer, int x, int line, bool cover = false) {
     if (!endKeys[endKey(layer.base)]) return nullptr;
     const int u = x - layer.X, v = (line - layer.oy) & 511;
-    for (const End &end : ends)
+    const auto &rows = endRows[endKey(layer.base)];
+    for (int i = 1; i <= rows[0]; i++) {
+        const End &end = ends[rows[i]];
         if (end.on && end.base == layer.base && u >= end.from && u < end.to && v >= end.top && v < end.bottom &&
             (cover ? end.cover : end.what != End::Keep)) {
+            if (end.standing && layer.cut == 1 << 20) continue;
             if (end.edge) {
                 const char h = end.edge[v - end.top];
                 const int cut = h <= '9' ? h - '0' : h - 'a' + 10;
@@ -126,5 +146,6 @@ inline const End *endat(const Layer &layer, int x, int line, bool cover = false)
             }
             return &end;
         }
+    }
     return nullptr;
 }

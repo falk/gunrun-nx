@@ -1,0 +1,1183 @@
+(The changes to the folder metalslugxx/ are left out here: see ../README.md.)
+What Android needs in rexglue, on top of ../rexglue.patch. To put it in: git apply xx/android/rexglue-android.patch, in rexglue's folder.
+
+diff --git a/cmake/rexglue_helpers.cmake b/cmake/rexglue_helpers.cmake
+--- a/cmake/rexglue_helpers.cmake
++++ b/cmake/rexglue_helpers.cmake
+@@ -15,7 +15,9 @@
+ # runtime DLL staging is the host's job (see rexglue_configure_target).
+ #==========================================================
+ function(rexglue_apply_target_settings target_name)
+-    if(UNIX AND NOT APPLE)
++    if(ANDROID)
++        target_compile_options(${target_name} PRIVATE -march=armv8-a)
++    elseif(UNIX AND NOT APPLE)
+         find_package(PkgConfig REQUIRED)
+         pkg_check_modules(GTK3 REQUIRED gtk+-3.0)
+         target_include_directories(${target_name} PRIVATE ${GTK3_INCLUDE_DIRS})
+@@ -52,6 +54,9 @@
+     if(WIN32)
+         target_sources(${target_name} PRIVATE
+             ${REXGLUE_SHARE_DIR}/windowed_app_main_win.cpp)
++    elseif(ANDROID)
++        target_sources(${target_name} PRIVATE
++            ${REXGLUE_SHARE_DIR}/windowed_app_main_mac.cpp)
+     elseif(APPLE)
+         target_sources(${target_name} PRIVATE
+             ${REXGLUE_SHARE_DIR}/windowed_app_main_mac.cpp)
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -202,6 +202,9 @@
+ endif()
+ 
+ # Third-party dependencies (vendored sources only)
++if(ANDROID)
++    add_compile_options(-fsigned-char)
++endif()
+ add_subdirectory(thirdparty)
+ 
+ # Enable warnings after thirdparty
+diff --git a/include/rex/android_note.h b/include/rex/android_note.h
+new file mode 100644
+--- /dev/null
++++ b/include/rex/android_note.h
+@@ -0,0 +1,8 @@
++#pragma once
++// Words for the player when the game cannot run on a phone (android_util.cpp): the app's first screen shows them
++#include <string>
++namespace rex {
++void AndroidLacks(const std::string& what);  // what the phone's graphics chip does not have
++void AndroidRefuse();                        // the graphics do not start: says so, with what was named above
++void AndroidNote(const std::string& words);  // only the first ones count
++}
+diff --git a/include/rex/system/xmemory.h b/include/rex/system/xmemory.h
+--- a/include/rex/system/xmemory.h
++++ b/include/rex/system/xmemory.h
+@@ -33,7 +33,7 @@
+ /// The backing file maps the 0xE0 heap at a 0x1000-byte offset, but MapViewOfFileEx
+ /// rounds down to 64KB boundaries. Linux mmap handles 4KB offsets natively.
+ constexpr u32 PhysicalHostOffset([[maybe_unused]] u32 guest_addr) noexcept {
+-#if REX_PLATFORM_WIN32 || ((REX_PLATFORM_MAC || REX_PLATFORM_GNU_LINUX) && REX_ARCH_ARM64)  // (pages, or steps of mappings, larger than 4 KB)
++#if REX_PLATFORM_WIN32 || REX_PLATFORM_ANDROID || ((REX_PLATFORM_MAC || REX_PLATFORM_GNU_LINUX) && REX_ARCH_ARM64)  // (pages, or steps of mappings, larger than 4 KB)
+   return (guest_addr >= 0xE0000000u) ? 0x1000u : 0u;
+ #else
+   return 0u;
+@@ -227,7 +227,7 @@
+   void Initialize(memory::Memory* memory, uint8_t* membase, HeapType heap_type, uint32_t heap_base,
+                   uint32_t heap_size, uint32_t page_size, uint32_t host_address_offset = 0);
+ 
+-#if REX_PLATFORM_MAC || (REX_PLATFORM_GNU_LINUX && REX_ARCH_ARM64)  // (src/system/xmemory_mac.cpp; the names below are used in single lines of xmemory.cpp)
++#if REX_PLATFORM_MAC || REX_PLATFORM_ANDROID || (REX_PLATFORM_GNU_LINUX && REX_ARCH_ARM64)  // (src/system/xmemory_mac.cpp; the names below are used in single lines of xmemory.cpp)
+   bool SharesHostPages() const;
+   void* HostAlloc(uint8_t* address, uint32_t length, rex::memory::AllocationType type,
+                   rex::memory::PageAccess access);
+@@ -309,7 +309,7 @@
+   uint32_t GetPhysicalAddress(uint32_t address) const;
+ 
+  protected:
+-#if REX_PLATFORM_MAC || (REX_PLATFORM_GNU_LINUX && REX_ARCH_ARM64)
++#if REX_PLATFORM_MAC || REX_PLATFORM_ANDROID || (REX_PLATFORM_GNU_LINUX && REX_ARCH_ARM64)
+   rex::memory::PageAccess SystemPageAccess(uint32_t system_page) const;
+ #endif
+ 
+diff --git a/include/rex/system.h b/include/rex/system.h
+--- a/include/rex/system.h
++++ b/include/rex/system.h
+@@ -18,6 +18,9 @@
+ #include <rex/string.h>
+ 
+ namespace rex {
++#if REX_PLATFORM_ANDROID
++int32_t GetAndroidApiLevel();
++#endif
+ 
+ #if REX_PLATFORM_ANDROID
+ bool InitializeAndroidSystemForApplicationContext();
+diff --git a/include/rex/thread/fiber.h b/include/rex/thread/fiber.h
+--- a/include/rex/thread/fiber.h
++++ b/include/rex/thread/fiber.h
+@@ -15,7 +15,7 @@
+ #include <rex/platform.h>
+ #include <cstddef>
+ 
+-#if REX_PLATFORM_LINUX
++#if REX_PLATFORM_LINUX && !REX_PLATFORM_ANDROID
+ #include <ucontext.h>
+ #endif
+ 
+@@ -50,7 +50,7 @@
+ #if REX_PLATFORM_WIN32
+   void* handle_ = nullptr;
+   bool is_thread_fiber_ = false;
+-#elif REX_PLATFORM_LINUX
++#elif REX_PLATFORM_LINUX && !REX_PLATFORM_ANDROID
+   ucontext_t context_{};
+   void* stack_ = nullptr;  // (mmap, its lowest page closed)
+   size_t stack_size_ = 0;
+@@ -59,7 +59,7 @@
+   bool is_thread_fiber_ = false;
+ 
+   static void Trampoline();
+-#elif REX_PLATFORM_MAC
++#elif REX_PLATFORM_MAC || REX_PLATFORM_ANDROID
+   void* sp_ = nullptr;  // where the registers lie while it does not run
+   void* stack_ = nullptr;
+   size_t stack_size_ = 0;
+diff --git a/include/rex/ui/surface_android.h b/include/rex/ui/surface_android.h
+new file mode 100644
+--- /dev/null
++++ b/include/rex/ui/surface_android.h
+@@ -0,0 +1,28 @@
++#pragma once
++// The phone's window as Vulkan sees it: SDL's ANativeWindow, held as long as this lives (Android may take it back meanwhile)
++#include <android/native_window.h>
++#include <rex/ui/surface.h>
++
++struct SDL_Window;
++
++namespace rex {
++namespace ui {
++
++class AndroidNativeWindowSurface final : public Surface {
++ public:
++  // (window: acquired already)
++  AndroidNativeWindowSurface(SDL_Window* sdl, ANativeWindow* window) : sdl_(sdl), window_(window) {}
++  ~AndroidNativeWindowSurface() override { ANativeWindow_release(window_); }
++  TypeIndex GetType() const override { return kTypeIndex_AndroidNativeWindow; }
++  ANativeWindow* window() const { return window_; }
++
++ protected:
++  bool GetSizeImpl(uint32_t& width_out, uint32_t& height_out) const override;
++
++ private:
++  SDL_Window* sdl_;
++  ANativeWindow* window_;
++};
++
++}  // namespace ui
++}  // namespace rex
+diff --git a/include/rex/ui/window_sdl.h b/include/rex/ui/window_sdl.h
+--- a/include/rex/ui/window_sdl.h
++++ b/include/rex/ui/window_sdl.h
+@@ -20,6 +20,11 @@
+   // Paints the windows that asked for it, at most once for each picture of the screen, and hides an idle mouse pointer.
+   // Returns how many milliseconds the loop may sleep.
+   static int Idle();
++#ifdef __ANDROID__
++  // On the main thread, before it stands still / after it goes on
++  static void Background();
++  static void Foreground();
++#endif
+ 
+  protected:
+   uint32_t GetLatestDpiImpl() const override;
+@@ -45,6 +50,9 @@
+   SDL_Window* window_ = nullptr;
+   void* view_ = nullptr;  // SDL_MetalView
+   bool paint_requested_ = false;
++#ifdef __ANDROID__
++  void* drawn_to_ = nullptr;  // the system's window the surface was made for; null: none
++#endif
+   uint64_t last_paint_ns_ = 0;
+   uint64_t last_mouse_ms_ = 0;
+ };
+@@ -59,6 +67,9 @@
+ bool KeyHeld(int windows_key);  // by Windows' numbers, on any thread (xx/linux/windows.h)
+ int ScreenSize(bool height);    // in the screen's own pixels, on any thread
+ void NoteScreen();
++#ifdef __ANDROID__
++[[noreturn]] void AndroidLeave();  // everything is saved: the app closes this process
++#endif
+ 
+ }  // namespace ui
+ }  // namespace rex
+diff --git a/include/rex/ui/windowed_app.h b/include/rex/ui/windowed_app.h
+--- a/include/rex/ui/windowed_app.h
++++ b/include/rex/ui/windowed_app.h
+@@ -26,7 +26,7 @@
+ 
+ #if REX_PLATFORM_ANDROID
+ // Multiple apps in a single library instead of separate executables.
+-#define XE_UI_WINDOWED_APPS_IN_LIBRARY 1
++#define XE_UI_WINDOWED_APPS_IN_LIBRARY 0
+ #endif
+ 
+ namespace rex {
+diff --git a/src/core/android_util.cpp b/src/core/android_util.cpp
+new file mode 100644
+--- /dev/null
++++ b/src/core/android_util.cpp
+@@ -0,0 +1,44 @@
++// What rexglue names for Android but never had: the version of the system, and files behind the system's own addresses (not used here).
++// And the words for the player when the game cannot run (android_note.h)
++#include <android/api-level.h>
++#include <cstdio>
++#include <cstdlib>
++#include <mutex>
++#include <rex/android_note.h>
++#include <rex/filesystem.h>
++#include <rex/system.h>
++namespace rex {
++int32_t GetAndroidApiLevel() { return android_get_device_api_level(); }
++namespace filesystem {
++int OpenAndroidContentFileDescriptor(const std::string_view, const char*) { return -1; }
++}
++namespace {
++std::mutex g_lock;
++std::string g_lacks;
++bool g_noted = false;
++}
++void AndroidLacks(const std::string& what) {
++  std::lock_guard lock(g_lock);
++  if (g_lacks.find(what) == g_lacks.npos) g_lacks += (g_lacks.empty() ? "" : ", ") + what;
++}
++void AndroidRefuse() {
++  std::string lacks;
++  {
++    std::lock_guard lock(g_lock);
++    lacks = g_lacks;
++  }
++  AndroidNote("Metal Slug XX can't run on this phone. It needs a graphics chip with Vulkan" +
++              (lacks.empty() ? std::string(", and none could be started.") : ", and this one doesn't have: " + lacks + ".") + " The other games don't need it.");
++}
++void AndroidNote(const std::string& words) {
++  std::lock_guard lock(g_lock);
++  std::fprintf(stderr, "%s\n", words.c_str());
++  std::fflush(stderr);
++  const char* file = std::getenv("GUNRUN_NOTE");
++  if (g_noted || !file) return;
++  if (std::FILE* f = std::fopen(file, "w")) {
++    std::fputs(words.c_str(), f);
++    g_noted = std::fclose(f) == 0;
++  }
++}
++}
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -83,6 +83,11 @@
+     list(REMOVE_ITEM _core fiber_posix.cpp memory_posix.cpp)
+     set_target_properties(rexcore PROPERTIES SOURCES "${_core}")
+     target_sources(rexcore PRIVATE fiber_mac.cpp memory_mac.cpp thread_mac.cpp)
++elseif(ANDROID)
++    get_target_property(_core rexcore SOURCES)
++    list(REMOVE_ITEM _core fiber_posix.cpp)
++    set_target_properties(rexcore PROPERTIES SOURCES "${_core}")
++    target_sources(rexcore PRIVATE fiber_android.cpp android_util.cpp)
+ elseif(UNIX)
+     target_link_libraries(rexcore PRIVATE pthread rt dl)
+ endif()
+diff --git a/src/core/fiber_android.cpp b/src/core/fiber_android.cpp
+new file mode 100644
+--- /dev/null
++++ b/src/core/fiber_android.cpp
+@@ -0,0 +1,215 @@
++/**
++ * @file        core/fiber_mac.cpp
++ * @brief       macOS backend for rex::thread::Fiber
++ *
++ * @license     BSD 3-Clause License (as the rest of rexglue)
++ */
++// makecontext/swapcontext are marked as obsolete on macOS, want _XOPEN_SOURCE (which hides other things) and ask the kernel for
++// the signal mask at every switch. The game switches all the time, so the registers a call must keep are changed over here:
++// that is all a switch between two stacks needs.
++
++#include <rex/platform.h>
++#if REX_PLATFORM_ANDROID
++
++#include <rex/thread/fiber.h>
++
++#include <algorithm>
++#include <cassert>
++#include <cstdint>
++#include <cstring>
++#include <mutex>
++#include <vector>
++
++#include <cerrno>
++#include <csignal>
++#include <sys/syscall.h>
++#include <sys/mman.h>
++#include <unistd.h>
++
++// void rex_mac_switch(void** from_sp, void* to_sp)
++extern "C" void rex_mac_switch(void** from_sp, void* to_sp);
++extern "C" void rex_mac_first();
++extern "C" void rex_mac_enter();
++
++#if REX_ARCH_ARM64
++// x19 to x30, d8 to d15, and FPCR: each fiber of the game remembers what rounding it has set (rex/ppc/context.h)
++asm(R"(
++.text
++.p2align 2
++.globl rex_mac_switch
++rex_mac_switch:
++    sub sp, sp, #176
++    stp x19, x20, [sp, #0]
++    stp x21, x22, [sp, #16]
++    stp x23, x24, [sp, #32]
++    stp x25, x26, [sp, #48]
++    stp x27, x28, [sp, #64]
++    stp x29, x30, [sp, #80]
++    stp d8, d9, [sp, #96]
++    stp d10, d11, [sp, #112]
++    stp d12, d13, [sp, #128]
++    stp d14, d15, [sp, #144]
++    mrs x9, fpcr
++    str x9, [sp, #160]
++    mov x9, sp
++    str x9, [x0]
++    mov sp, x1
++    ldp x19, x20, [sp, #0]
++    ldp x21, x22, [sp, #16]
++    ldp x23, x24, [sp, #32]
++    ldp x25, x26, [sp, #48]
++    ldp x27, x28, [sp, #64]
++    ldp x29, x30, [sp, #80]
++    ldp d8, d9, [sp, #96]
++    ldp d10, d11, [sp, #112]
++    ldp d12, d13, [sp, #128]
++    ldp d14, d15, [sp, #144]
++    ldr x9, [sp, #160]
++    msr fpcr, x9
++    add sp, sp, #176
++    ret
++.p2align 2
++.globl rex_mac_first
++rex_mac_first:
++    mov x29, #0
++    mov x30, #0
++    bl rex_mac_enter
++    brk #1
++)");
++constexpr size_t kFrame = 176, kReturn = 88, kRounding = 160;
++static uint64_t Rounding() {
++  uint64_t r;
++  asm volatile("mrs %0, fpcr" : "=r"(r));
++  return r;
++}
++#elif REX_ARCH_AMD64
++// rbx, rbp, r12 to r15, and MXCSR, as above
++asm(R"(
++.text
++.p2align 4
++.globl rex_mac_switch
++rex_mac_switch:
++    pushq %rbp
++    pushq %rbx
++    pushq %r12
++    pushq %r13
++    pushq %r14
++    pushq %r15
++    subq $8, %rsp
++    stmxcsr (%rsp)
++    movq %rsp, (%rdi)
++    movq %rsi, %rsp
++    ldmxcsr (%rsp)
++    addq $8, %rsp
++    popq %r15
++    popq %r14
++    popq %r13
++    popq %r12
++    popq %rbx
++    popq %rbp
++    retq
++.p2align 4
++.globl rex_mac_first
++rex_mac_first:
++    xorl %ebp, %ebp
++    callq rex_mac_enter
++    ud2
++)");
++constexpr size_t kFrame = 80, kReturn = 56, kRounding = 0;  // (after the ret the stack is a multiple of 16, as before a call)
++static uint64_t Rounding() { return __builtin_ia32_stmxcsr(); }
++#endif
++
++namespace rex::thread {
++
++namespace {
++// A fiber may destroy itself (see fiber_posix.cpp): the thread still stands on that stack then, so the stack waits here until
++// the thread is gone. (Its Mach port, held by us, answers no more then.)
++struct LeftStack {
++  void* stack;
++  size_t size;
++  pid_t thread;
++};
++std::mutex g_left_mutex;
++std::vector<LeftStack> g_left;
++
++void FreeLeftStacks() {
++  std::lock_guard<std::mutex> lock(g_left_mutex);
++  std::erase_if(g_left, [](const LeftStack& left) {
++    if (syscall(SYS_tgkill, getpid(), left.thread, 0) == 0 || errno != ESRCH) return false;
++    munmap(left.stack, left.size);
++    return true;
++  });
++}
++}  // namespace
++
++thread_local Fiber* Fiber::tls_current_ = nullptr;
++
++Fiber* Fiber::ConvertCurrentThread() {
++  auto* f = new Fiber();
++  f->is_thread_fiber_ = true;
++  tls_current_ = f;
++  return f;
++}
++
++Fiber* Fiber::Create(size_t stack_size, void (*entry)(void*), void* arg) {
++  FreeLeftStacks();
++  // A page that can't be touched below the stack: running over its end is a crash there, not someone else's broken memory
++  const size_t page = static_cast<size_t>(getpagesize());
++  stack_size = std::max<size_t>(stack_size, 1024 * 1024);  // (what Windows reserves for each; only what is used costs memory)
++  const size_t size = ((stack_size + page - 1) & ~(page - 1)) + page;
++  void* stack = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
++  if (stack == MAP_FAILED)
++    return nullptr;
++  mprotect(stack, page, PROT_NONE);
++
++  auto* f = new Fiber();
++  f->entry_ = entry;
++  f->arg_ = arg;
++  f->stack_ = stack;
++  f->stack_size_ = size;
++  auto* frame = static_cast<uint8_t*>(stack) + size - kFrame;
++  std::memset(frame, 0, kFrame);
++  void (*first)() = &rex_mac_first;
++  std::memcpy(frame + kReturn, &first, sizeof(first));
++  const uint64_t rounding = Rounding();  // (as its maker has it, like getcontext)
++  std::memcpy(frame + kRounding, &rounding, sizeof(rounding));
++  f->sp_ = frame;
++  return f;
++}
++
++/*static*/ void Fiber::Trampoline() {
++  // tls_current_ was set by SwitchTo before the switch
++  Fiber* f = tls_current_;
++  f->entry_(f->arg_);
++}
++
++void Fiber::SwitchTo(Fiber* target) {
++  Fiber* from = tls_current_;
++  if (from == target)
++    return;
++  tls_current_ = target;
++  void* nowhere;  // (a fiber that destroyed itself never comes back)
++  rex_mac_switch(from ? &from->sp_ : &nowhere, target->sp_);
++}
++
++void Fiber::Destroy() {
++  FreeLeftStacks();
++  const bool running = this == tls_current_;
++  if (is_thread_fiber_ || running)
++    tls_current_ = nullptr;
++  if (stack_ && running) {
++    std::lock_guard<std::mutex> lock(g_left_mutex);
++    g_left.push_back({stack_, stack_size_, pid_t(syscall(SYS_gettid))});  // (this holds the port's name as well)
++  } else if (stack_) {
++    munmap(stack_, stack_size_);
++  }
++  delete this;
++}
++
++void EnterFiber() { Fiber::Trampoline(); }
++
++}  // namespace rex::thread
++
++extern "C" void rex_mac_enter() { rex::thread::EnterFiber(); }
++
++#endif  // REX_PLATFORM_MAC
+diff --git a/src/core/filesystem_posix.cpp b/src/core/filesystem_posix.cpp
+--- a/src/core/filesystem_posix.cpp
++++ b/src/core/filesystem_posix.cpp
+@@ -70,6 +70,10 @@
+   std::error_code error;
+   auto real = std::filesystem::canonical(path, error);
+   return error ? std::filesystem::path(path) : real;
++#elif REX_PLATFORM_ANDROID
++  // (the program is Android's own: what is looked for beside it is in the player's folder)
++  const char* home = std::getenv("MSXX_HOME");
++  return std::filesystem::path(home ? home : ".") / "metalslugxx";
+ #else
+   char buff[FILENAME_MAX] = "";
+   readlink("/proc/self/exe", buff, FILENAME_MAX);
+diff --git a/src/core/memory_posix.cpp b/src/core/memory_posix.cpp
+--- a/src/core/memory_posix.cpp
++++ b/src/core/memory_posix.cpp
+@@ -30,6 +30,7 @@
+ #include <rex/page_access_table.h>
+ #include <rex/platform.h>
+ #include <rex/string.h>
++#include <rex/system.h>
+ 
+ #if REX_PLATFORM_ANDROID
+ #include <string.h>
+@@ -90,7 +91,9 @@
+   return getpagesize();
+ }
+ size_t allocation_granularity() {
+-#if REX_PLATFORM_GNU_LINUX && REX_ARCH_ARM64
++  // As on Windows, whatever the phone's pages are (4 or 16 KB): the translated code is made for a view at 0xE0000000 that begins 4 KB
++  // earlier (PhysicalHostOffset), which the heap does only with steps larger than 4 KB.
++#if REX_PLATFORM_ANDROID || (REX_PLATFORM_GNU_LINUX && REX_ARCH_ARM64)
+   return 64 * 1024;  // (pages of 4, 16 or 64 KB: include/rex/system/xmemory.h, PhysicalHostOffset)
+ #else
+   return page_size();
+diff --git a/src/core/system_posix.cpp b/src/core/system_posix.cpp
+--- a/src/core/system_posix.cpp
++++ b/src/core/system_posix.cpp
+@@ -9,6 +9,9 @@
+ #include <cstdio>
+ 
+ #include <rex/system.h>
++#if REX_PLATFORM_ANDROID
++#include <rex/android_note.h>
++#endif
+ 
+ namespace rex {
+ 
+@@ -28,6 +31,9 @@
+   }
+   std::fprintf(stderr, "[%s] %.*s\n", level, static_cast<int>(message.size()), message.data());
+   std::fflush(stderr);
++#if REX_PLATFORM_ANDROID
++  if (type == SimpleMessageBoxType::Error) AndroidNote(std::string(message));
++#endif
+ }
+ 
+ }  // namespace rex
+diff --git a/src/core/threading_posix.cpp b/src/core/threading_posix.cpp
+--- a/src/core/threading_posix.cpp
++++ b/src/core/threading_posix.cpp
+@@ -51,9 +51,11 @@
+ #include <sched.h>
+ 
+ #if REX_PLATFORM_ANDROID
++#include <rex/system.h>
+ #include <dlfcn.h>
+ 
+-#include <rex/main_android.h>
++#include <signal.h>
++#include <rex/string.h>
+ #include <rex/string/util.h>
+ #endif
+ 
+@@ -265,7 +267,7 @@
+ class PosixConditionBase {
+  public:
+   PosixConditionBase() {
+-#if REX_PLATFORM_LINUX
++#if REX_PLATFORM_LINUX && !REX_PLATFORM_ANDROID
+     // Use robust mutexes so waits can recover if owner thread terminates.
+     pthread_mutexattr_t attr;
+     if (pthread_mutexattr_init(&attr) == 0) {
+@@ -285,7 +287,7 @@
+   WaitResult Wait(std::chrono::milliseconds timeout) {
+     bool executed;
+     auto predicate = [this] { return this->signaled(); };
+-#if REX_PLATFORM_LINUX
++#if REX_PLATFORM_LINUX && !REX_PLATFORM_ANDROID
+     auto native_mutex = static_cast<pthread_mutex_t*>(mutex_.native_handle());
+     int lock_result = pthread_mutex_lock(native_mutex);
+     if (lock_result == EOWNERDEAD) {
+@@ -339,7 +341,7 @@
+       locks.reserve(handles.size());
+ 
+       for (size_t i = 0; i < handles.size(); ++i) {
+-#if REX_PLATFORM_LINUX
++#if REX_PLATFORM_LINUX && !REX_PLATFORM_ANDROID
+         auto native_mutex = static_cast<pthread_mutex_t*>(handles[i]->mutex_.native_handle());
+         int result = pthread_mutex_trylock(native_mutex);
+         if (result == 0 || result == EOWNERDEAD) {
+diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
+--- a/src/graphics/command_processor.cpp
++++ b/src/graphics/command_processor.cpp
+@@ -80,6 +80,10 @@
+                     "pipelines are being prepared.")
+     .lifecycle(rex::cvar::Lifecycle::kHotReload);
+ 
++#if REX_PLATFORM_ANDROID
++#include <rex/android_note.h>
++#endif
++
+ namespace rex::graphics {
+ 
+ using namespace rex::graphics::xenos;
+@@ -273,7 +277,10 @@
+ 
+ void CommandProcessor::WorkerThreadMain() {
+   if (!SetupContext()) {
+-    rex::FatalError("Unable to setup command processor internal state");
++  #if REX_PLATFORM_ANDROID
++  rex::AndroidRefuse();
++#endif
++  rex::FatalError("Unable to setup command processor internal state");
+     return;
+   }
+ 
+diff --git a/src/graphics/graphics_system.cpp b/src/graphics/graphics_system.cpp
+--- a/src/graphics/graphics_system.cpp
++++ b/src/graphics/graphics_system.cpp
+@@ -61,6 +61,10 @@
+   return rex::graphics::CommandProcessor::SwapPostEffect::kNone;
+ }
+ }  // namespace
++
++#if REX_PLATFORM_ANDROID
++#include <rex/android_note.h>
++#endif
+ 
+ namespace rex::graphics {
+ 
+@@ -226,6 +230,9 @@
+   if (host_gpu_loss_reported_.test_and_set(std::memory_order_relaxed)) {
+     return;
+   }
++#if REX_PLATFORM_ANDROID
++  rex::AndroidNote("The phone's graphics driver stopped, and Metal Slug XX with it.");
++#endif
+   rex::FatalError("Graphics device lost (probably due to an internal error)");
+ }
+ 
+diff --git a/src/graphics/vulkan/command_processor.cpp b/src/graphics/vulkan/command_processor.cpp
+--- a/src/graphics/vulkan/command_processor.cpp
++++ b/src/graphics/vulkan/command_processor.cpp
+@@ -938,13 +938,13 @@
+         "Vulkan draw resolution scaling is experimental and may not affect all "
+         "titles correctly");
+   }
+-  if (!device_properties.fragmentStoresAndAtomics) {
++  if (!REX_PLATFORM_ANDROID && !device_properties.fragmentStoresAndAtomics) {
+     REXGPU_ERROR(
+         "Vulkan fragmentStoresAndAtomics is required for GPU emulation and "
+         "D3D12 parity, but unsupported by the selected device");
+     return false;
+   }
+-  if (!device_properties.vertexPipelineStoresAndAtomics) {
++  if (!REX_PLATFORM_ANDROID && !device_properties.vertexPipelineStoresAndAtomics) {
+     REXGPU_ERROR(
+         "Vulkan vertexPipelineStoresAndAtomics is required for GPU emulation and "
+         "D3D12 parity, but unsupported by the selected device");
+diff --git a/src/input/sdl/sdl_input_driver.cpp b/src/input/sdl/sdl_input_driver.cpp
+--- a/src/input/sdl/sdl_input_driver.cpp
++++ b/src/input/sdl/sdl_input_driver.cpp
+@@ -260,7 +260,12 @@
+     return X_ERROR_DEVICE_NOT_CONNECTED;
+   }
+ 
+-#if SDL_VERSION_ATLEAST(2, 0, 9)
++#if REX_PLATFORM_ANDROID
++  attached_window_->app_context().CallInUIThread([id = SDL_GetGamepadID(controller->sdl), low = uint16_t(vibration->left_motor_speed), high = uint16_t(vibration->right_motor_speed)] {
++    if (SDL_Gamepad* pad = SDL_GetGamepadFromID(id)) SDL_RumbleGamepad(pad, low, high, 0);
++  });
++  return X_ERROR_SUCCESS;
++#elif SDL_VERSION_ATLEAST(2, 0, 9)
+   if (SDL_RumbleGamepad(controller->sdl, vibration->left_motor_speed, vibration->right_motor_speed,
+                         0)) {
+     return X_ERROR_FUNCTION_FAILED;
+diff --git a/src/kernel/xboxkrnl/xboxkrnl_video.cpp b/src/kernel/xboxkrnl/xboxkrnl_video.cpp
+--- a/src/kernel/xboxkrnl/xboxkrnl_video.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_video.cpp
+@@ -88,6 +88,9 @@
+ std::atomic<void (*)(uint32_t, void*)> on_pad{nullptr};
+ std::atomic<uint16_t (*)(uint32_t, uint16_t)> on_keys{nullptr};
+ std::atomic<void (*)()> on_swap{nullptr};
++#ifdef __ANDROID__
++std::atomic<void (*)(int, long long, float, float)> on_finger{nullptr};
++#endif
+ }  // namespace rex::options
+ 
+ namespace rex::kernel::xboxkrnl {
+diff --git a/src/system/CMakeLists.txt b/src/system/CMakeLists.txt
+--- a/src/system/CMakeLists.txt
++++ b/src/system/CMakeLists.txt
+@@ -87,7 +87,7 @@
+ if(WIN32)
+     target_link_libraries(rexruntime PRIVATE ws2_32)
+ endif()
+-if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64"))  # (Linux: on ARM)
++if(APPLE OR ANDROID OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64"))  # (Linux: on ARM)
+     target_sources(rexruntime PRIVATE xmemory_mac.cpp)
+ endif()
+ 
+diff --git a/src/system/xmemory_mac.cpp b/src/system/xmemory_mac.cpp
+--- a/src/system/xmemory_mac.cpp
++++ b/src/system/xmemory_mac.cpp
+@@ -5,7 +5,7 @@
+  * @license     BSD 3-Clause License (as the rest of rexglue)
+  */
+ #include <rex/platform.h>
+-#if REX_PLATFORM_MAC || (REX_PLATFORM_GNU_LINUX && REX_ARCH_ARM64)
++#if REX_PLATFORM_MAC || REX_PLATFORM_ANDROID || (REX_PLATFORM_GNU_LINUX && REX_ARCH_ARM64)
+ 
+ #include <algorithm>
+ 
+diff --git a/src/ui/CMakeLists.txt b/src/ui/CMakeLists.txt
+--- a/src/ui/CMakeLists.txt
++++ b/src/ui/CMakeLists.txt
+@@ -70,7 +70,7 @@
+         window_win.cpp
+         windowed_app_context_win.cpp
+     )
+-elseif(APPLE)
++elseif(APPLE OR ANDROID)
+     set(REXUI_PLATFORM_SOURCES
+         window_sdl.cpp
+         windowed_app_context_sdl.cpp
+@@ -149,7 +149,7 @@
+         dwmapi
+         Shcore
+     )
+-elseif(APPLE)
++elseif(APPLE OR ANDROID)
+     target_link_libraries(rexui PUBLIC SDL3::SDL3)
+ else()
+     find_package(PkgConfig REQUIRED)
+diff --git a/src/ui/presenter.cpp b/src/ui/presenter.cpp
+--- a/src/ui/presenter.cpp
++++ b/src/ui/presenter.cpp
+@@ -293,11 +293,18 @@
+ 
+ }  // namespace
+ 
++#if REX_PLATFORM_ANDROID
++#include <rex/android_note.h>
++#endif
++
+ namespace rex {
+ namespace ui {
+ 
+ void Presenter::FatalErrorHostGpuLossCallback([[maybe_unused]] bool is_responsible,
+                                               [[maybe_unused]] bool statically_from_ui_thread) {
++#if REX_PLATFORM_ANDROID
++  rex::AndroidNote("The phone's graphics driver stopped, and Metal Slug XX with it.");
++#endif
+   rex::FatalError("Graphics device lost (probably due to an internal error)");
+ }
+ 
+diff --git a/src/ui/rex_app.cpp b/src/ui/rex_app.cpp
+--- a/src/ui/rex_app.cpp
++++ b/src/ui/rex_app.cpp
+@@ -54,6 +54,12 @@
+ #include <filesystem>
+ #include <string_view>
+ 
++#if REX_PLATFORM_ANDROID
++#include <unistd.h>
++#include <rex/android_note.h>
++#include <rex/ui/window_sdl.h>
++#endif
++
+ namespace rex {
+ 
+ // --- ReXApp ---
+@@ -142,7 +148,7 @@
+                                         log_level_str, category_levels);
+   if (log_file_cvar.empty()) {
+     log_config.app_name = std::string(GetName());
+-#if REX_PLATFORM_MAC
++#if REX_PLATFORM_MAC || REX_PLATFORM_ANDROID
+     // (beside the program is inside the app: a file there breaks its signature)
+     log_config.log_dir = (user_data_root_ / "logs").string();
+ #else
+@@ -206,6 +212,9 @@
+   auto status = runtime_->Setup(ppc_info_, std::move(config_));
+   if (XFAILED(status)) {
+     REXLOG_ERROR("Runtime setup failed: {:08X}", status);
++#if REX_PLATFORM_ANDROID
++    rex::AndroidNote("Metal Slug XX couldn't get ready. This phone may not have enough free memory for it. Close other apps and try again.");
++#endif
+     return false;
+   }
+ 
+@@ -346,6 +355,9 @@
+     X_STATUS status = config_.graphics->SetupPresentation(&app_context());
+     if (XFAILED(status)) {
+       REXLOG_ERROR("Graphics presentation setup failed: {:08X}", status);
++#if REX_PLATFORM_ANDROID
++      rex::AndroidRefuse();
++#endif
+       return false;
+     }
+   }
+@@ -354,6 +366,9 @@
+   window_ = rex::ui::Window::Create(app_context(), GetName(), 1280, 720);
+   if (!window_) {
+     REXLOG_ERROR("Failed to create window");
++#if REX_PLATFORM_ANDROID
++    rex::AndroidNote("Metal Slug XX couldn't open its window.");
++#endif
+     return false;
+   }
+ 
+@@ -526,6 +541,15 @@
+     runtime_.reset();
+   }
+   if (module_thread_.joinable()) {
++#if REX_PLATFORM_ANDROID
++    // As on the Mac below: Android has no way to end another thread
++    std::thread([] {
++      std::this_thread::sleep_for(std::chrono::seconds(5));
++      _exit(0);
++    }).detach();
++    rex::ShutdownLogging();
++    ui::AndroidLeave();
++#endif
+ #if REX_PLATFORM_MAC
+     // macOS can't cancel a paused thread: the join would wait forever. Saves, settings and recordings are finished by now, the rest
+     // is only memory, so the process ends here. (The other thread: in case a paused one holds what the log needs.)
+diff --git a/src/ui/vulkan/vulkan_device.cpp b/src/ui/vulkan/vulkan_device.cpp
+--- a/src/ui/vulkan/vulkan_device.cpp
++++ b/src/ui/vulkan/vulkan_device.cpp
+@@ -31,14 +31,18 @@
+                     "required for Vulkan GPU emulation")
+     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+ // (Metal has no geometry shaders, the picture is made without them there)
+-REXCVAR_DEFINE_BOOL(vulkan_require_geometry_shader, !REX_PLATFORM_MAC, "UI/Vulkan",
++REXCVAR_DEFINE_BOOL(vulkan_require_geometry_shader, !(REX_PLATFORM_MAC || REX_PLATFORM_ANDROID), "UI/Vulkan",
+                     "Require geometryShader support for Vulkan GPU emulation (disable to allow "
+                     "fallback primitive emulation paths)")
+     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+-REXCVAR_DEFINE_BOOL(vulkan_require_fill_mode_non_solid, !REX_PLATFORM_MAC, "UI/Vulkan",
++REXCVAR_DEFINE_BOOL(vulkan_require_fill_mode_non_solid, !(REX_PLATFORM_MAC || REX_PLATFORM_ANDROID), "UI/Vulkan",
+                     "Require fillModeNonSolid support for Vulkan GPU emulation (disable to "
+                     "allow fallback to solid fill for line/point polygon modes)")
+     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++
++#if REX_PLATFORM_ANDROID
++#include <rex/android_note.h>
++#endif
+ 
+ namespace rex {
+ namespace ui {
+@@ -93,6 +97,9 @@
+ 
+   if (with_gpu_emulation) {
+     if (!supported_features.independentBlend) {
++#if REX_PLATFORM_ANDROID
++      rex::AndroidLacks("independentBlend");
++#endif
+       // Not trivial to work around:
+       // - Affects not only the blend equation, but also the color write mask.
+       // - Can't reuse the blend state of the first attachment for all because
+@@ -108,14 +115,14 @@
+           properties.deviceName);
+       return nullptr;
+     }
+-    if (!supported_features.fragmentStoresAndAtomics) {
++    if (!REX_PLATFORM_ANDROID && !supported_features.fragmentStoresAndAtomics) {
+       REXLOG_WARN(
+           "Vulkan device '{}' doesn't support fragmentStoresAndAtomics, which "
+           "is required for Vulkan GPU emulation parity",
+           properties.deviceName);
+       return nullptr;
+     }
+-    if (!supported_features.vertexPipelineStoresAndAtomics) {
++    if (!REX_PLATFORM_ANDROID && !supported_features.vertexPipelineStoresAndAtomics) {
+       REXLOG_WARN(
+           "Vulkan device '{}' doesn't support vertexPipelineStoresAndAtomics, which "
+           "is required for Vulkan GPU emulation parity",
+@@ -432,6 +439,9 @@
+   }
+ 
+   if (first_queue_family_graphics_compute == UINT32_MAX) {
++#if REX_PLATFORM_ANDROID
++      rex::AndroidLacks("a queue for graphics and compute");
++#endif
+     // Not valid according to the Vulkan specification, but for safety.
+     REXLOG_WARN(
+         "Vulkan device '{}' doesn't provide a graphics and compute queue "
+@@ -441,6 +451,9 @@
+   }
+ 
+   if (with_swapchain && !has_presentation_queue_family) {
++#if REX_PLATFORM_ANDROID
++      rex::AndroidLacks("a queue that can show pictures");
++#endif
+     REXLOG_WARN(
+         "Vulkan device '{}' doesn't provide a queue family that supports "
+         "presentation",
+@@ -743,6 +756,9 @@
+   const VkResult device_create_result =
+       ifn.vkCreateDevice(physical_device, &device_create_info, nullptr, &device->device_);
+   if (device_create_result != VK_SUCCESS) {
++#if REX_PLATFORM_ANDROID
++      rex::AndroidLacks("a driver that starts");
++#endif
+     REXLOG_ERROR(
+         "Failed to create a Vulkan logical device from the physical device "
+         "'{}': {}",
+diff --git a/src/ui/window_sdl.cpp b/src/ui/window_sdl.cpp
+--- a/src/ui/window_sdl.cpp
++++ b/src/ui/window_sdl.cpp
+@@ -9,14 +9,22 @@
+ #include <vector>
+ 
+ #include <SDL3/SDL.h>
++#if REX_PLATFORM_MAC
+ #include <SDL3/SDL_metal.h>
++#include <rex/ui/surface_mac.h>
++#else
++#include <rex/ui/surface_android.h>
++#include <SDL3/SDL_system.h>
++#include <rex/options.h>
++#include <thread>
++#include <unistd.h>
++#endif
+ 
+ #include <rex/cvar.h>
+ #include <rex/graphics/flags.h>
+ #include <rex/graphics/video_mode_util.h>
+ #include <rex/logging.h>
+ #include <rex/ui/flags.h>
+-#include <rex/ui/surface_mac.h>
+ #include <rex/ui/virtual_key.h>
+ 
+ namespace rex {
+@@ -77,6 +85,10 @@
+   return VirtualKey::kNone;
+ }
+ 
++#ifdef __ANDROID__
++void* SystemWindow(SDL_Window* window) { return window ? SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr) : nullptr; }
++#endif
++
+ bool Hidden() {  // (tests)
+   static const bool hidden = std::getenv("MSXX_HIDDEN") != nullptr;
+   return hidden;
+@@ -104,9 +116,14 @@
+   g_screen_height = int(float(mode->h) * density + 0.5f);
+ }
+ 
++#if REX_PLATFORM_MAC
+ bool MetalLayerSurface::GetSizeImpl(uint32_t& width_out, uint32_t& height_out) const {
++  SDL_Window* const sdl_ = window_;
++#else
++bool AndroidNativeWindowSurface::GetSizeImpl(uint32_t& width_out, uint32_t& height_out) const {
++#endif
+   int width = 0, height = 0;
+-  if (!SDL_GetWindowSizeInPixels(window_, &width, &height)) return false;
++  if (!SDL_GetWindowSizeInPixels(sdl_, &width, &height)) return false;
+   width_out = uint32_t(std::max(width, 0));
+   height_out = uint32_t(std::max(height, 0));
+   return true;
+@@ -138,7 +155,9 @@
+ void SDLWindow::DestroyWindow() {
+   // (null first: SDL sends events while it closes the window)
+   SDL_Window* window = std::exchange(window_, nullptr);
++#if REX_PLATFORM_MAC
+   if (void* view = std::exchange(view_, nullptr)) SDL_Metal_DestroyView(view);
++#endif
+   if (window) SDL_DestroyWindow(window);
+ }
+ 
+@@ -151,18 +170,25 @@
+ 
+ bool SDLWindow::OpenImpl() {
+   NoteScreen();
+-  SDL_WindowFlags flags = SDL_WINDOW_METAL | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN;
++#if REX_PLATFORM_MAC
++  constexpr SDL_WindowFlags kDrawing = SDL_WINDOW_METAL;
++#else
++  constexpr SDL_WindowFlags kDrawing = SDL_WINDOW_VULKAN | SDL_WINDOW_FULLSCREEN;
++#endif
++  SDL_WindowFlags flags = kDrawing | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN;
+   window_ = SDL_CreateWindow(GetTitle().c_str(), int(GetDesiredLogicalWidth()), int(GetDesiredLogicalHeight()), flags);
+   if (!window_) {
+     REXLOG_ERROR("SDLWindow: no window: {}", SDL_GetError());
+     return false;
+   }
++#if REX_PLATFORM_MAC
+   view_ = SDL_Metal_CreateView(window_);
+   if (!view_) {
+     REXLOG_ERROR("SDLWindow: no Metal view: {}", SDL_GetError());
+     DestroyWindow();
+     return false;
+   }
++#endif
+   if (const int32_t wanted = REXCVAR_GET(monitor); wanted > 0) {
+     int count = 0;
+     if (SDL_DisplayID* displays = SDL_GetDisplays(&count)) {
+@@ -210,13 +236,51 @@
+ }
+ 
+ std::unique_ptr<Surface> SDLWindow::CreateSurfaceImpl(Surface::TypeFlags allowed_types) {
++#if !REX_PLATFORM_MAC
++  // (gone while the app is in the background: Idle comes here again when there is a new one. Locked: Android's own thread empties
++  // the property before it lets the window go, so what stands there can still be held)
++  const SDL_PropertiesID properties = window_ ? SDL_GetWindowProperties(window_) : 0;
++  ANativeWindow* native = nullptr;
++  if (properties && SDL_LockProperties(properties)) {
++    native = static_cast<ANativeWindow*>(SystemWindow(window_));
++    if (native) ANativeWindow_acquire(native);
++    SDL_UnlockProperties(properties);
++  }
++  drawn_to_ = native;
++  if (native && !(allowed_types & Surface::kTypeFlag_AndroidNativeWindow)) ANativeWindow_release(native);
++  if (!native || !(allowed_types & Surface::kTypeFlag_AndroidNativeWindow)) {
++    REXLOG_ERROR("SDLWindow: no window of the system to draw to (allowed types {:X})", allowed_types);
++    return nullptr;
++  }
++  return std::make_unique<AndroidNativeWindowSurface>(window_, native);
++#else
+   void* layer = view_ ? SDL_Metal_GetLayer(view_) : nullptr;
+   if (!layer || !(allowed_types & Surface::kTypeFlag_MetalLayer)) {
+     REXLOG_ERROR("SDLWindow: no Metal layer to draw to (layer {}, allowed types {:X})", layer != nullptr, allowed_types);
+     return nullptr;
+   }
+   return std::make_unique<MetalLayerSurface>(window_, layer);
+-}
++#endif
++}
++
++#ifdef __ANDROID__
++void SDLWindow::Background() {
++  rex::options::away = true;  // (the game stands still at its next picture)
++  for (auto& held : g_keys_held) held = false;
++  for (SDLWindow* w : g_windows) {
++    if (!w->window_) continue;
++    w->OnSurfaceChanged(false);
++    w->drawn_to_ = nullptr;
++  }
++}
++void SDLWindow::Foreground() { rex::options::away = false; }
++
++void AndroidLeave() {
++  SDL_SendAndroidMessage(0x8001, 1);  // (GameXXActivity.java: the activity ends, and this process with it)
++  std::this_thread::sleep_for(std::chrono::seconds(4));
++  _exit(0);
++}
++#endif
+ 
+ int SDLWindow::Idle() {
+   int sleep = 100;
+@@ -227,6 +291,24 @@
+         SDL_GetTicks() - w->last_mouse_ms_ > kDefaultCursorAutoHideMilliseconds) {
+       SDL_HideCursor();
+     }
++#ifdef __ANDROID__
++    if (void* now = SystemWindow(w->window_); now != w->drawn_to_) {
++      if (now) {
++        w->OnSurfaceChanged(true);
++        WindowDestructionReceiver destruction_receiver(w);
++        w->HandleSize(destruction_receiver);
++        if (destruction_receiver.IsWindowDestroyedOrClosed()) continue;
++        w->paint_requested_ = true;
++      } else {
++        w->OnSurfaceChanged(false);
++        w->drawn_to_ = nullptr;
++      }
++    }
++    if (!w->drawn_to_) {
++      sleep = std::min(sleep, 20);
++      continue;
++    }
++#endif
+     if (!w->paint_requested_) continue;
+     // (the screen may show pictures without waiting; an open menu asks for the next one at once)
+     const uint64_t now = SDL_GetTicksNS(), next = w->last_paint_ns_ + PictureTime(w->window_) * 9 / 10;
+@@ -315,6 +397,16 @@
+     case SDL_EVENT_KEY_UP:
+       HandleKey(event, destruction_receiver);
+       break;
++#ifdef __ANDROID__
++    case SDL_EVENT_FINGER_DOWN:
++    case SDL_EVENT_FINGER_MOTION:
++    case SDL_EVENT_FINGER_UP:
++    case SDL_EVENT_FINGER_CANCELED:
++      if (const auto finger = rex::options::on_finger.load()) {
++        finger(event.type == SDL_EVENT_FINGER_DOWN ? 0 : event.type == SDL_EVENT_FINGER_MOTION ? 1 : 2, (long long)event.tfinger.fingerID, event.tfinger.x, event.tfinger.y);
++      }
++      break;
++#endif
+     case SDL_EVENT_MOUSE_MOTION:
+     case SDL_EVENT_MOUSE_BUTTON_DOWN:
+     case SDL_EVENT_MOUSE_BUTTON_UP:
+diff --git a/src/ui/windowed_app_context_sdl.cpp b/src/ui/windowed_app_context_sdl.cpp
+--- a/src/ui/windowed_app_context_sdl.cpp
++++ b/src/ui/windowed_app_context_sdl.cpp
+@@ -18,6 +18,14 @@
+     return false;
+   }
+   NoteScreen();
++#ifdef __ANDROID__
++  // (SDL calls this on this thread, before it stands still until the app is in front again)
++  SDL_AddEventWatch([](void*, SDL_Event* e) -> bool {
++    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) SDLWindow::Background();
++    if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND) SDLWindow::Foreground();
++    return true;
++  }, nullptr);
++#endif
+   return true;
+ }
+ void SDLWindowedAppContext::End() { SDL_Quit(); }
+diff --git a/src/ui/windowed_app_main_mac.cpp b/src/ui/windowed_app_main_mac.cpp
+--- a/src/ui/windowed_app_main_mac.cpp
++++ b/src/ui/windowed_app_main_mac.cpp
+@@ -1,4 +1,10 @@
+ // The Mac's program start: like windowed_app_main_posix.cpp, with SDL 3 instead of GTK
++#ifdef __ANDROID__
++#include <SDL3/SDL_main.h>  // (main is SDL_main there, called by the app)
++#include <SDL3/SDL_hints.h>
++#include <cstdio>
++#include <unistd.h>
++#endif
+ #include <algorithm>
+ #include <cstdlib>
+ #include <map>
+@@ -8,11 +14,22 @@
+ #include <vector>
+ 
+ #include <rex/cvar.h>
++#include <rex/memory/utils.h>
++#include <rex/thread.h>
+ #include <rex/logging.h>
+ #include <rex/ui/windowed_app.h>
+ #include <rex/ui/windowed_app_context_sdl.h>
+ 
+ int main(int argc, char** argv) {
++#ifdef __ANDROID__
++  // (GameXXActivity.java sets these)
++  if (const char* log = std::getenv("RECOMP_LOG"); log && std::freopen(log, "a", stderr)) std::setvbuf(stderr, nullptr, _IOLBF, 0);
++  if (const char* home = std::getenv("MSXX_HOME"); home && chdir(home)) return EXIT_FAILURE;
++  SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");  // (a finger is no mouse as well: it would count twice)
++  SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
++  rex::memory::AndroidInitialize();
++  rex::thread::AndroidInitialize();
++#endif
+   if (!rex::ui::SDLWindowedAppContext::Start()) return EXIT_FAILURE;
+ 
+   auto remaining = rex::cvar::Init(argc, argv);
+diff --git a/thirdparty/CMakeLists.txt b/thirdparty/CMakeLists.txt
+--- a/thirdparty/CMakeLists.txt
++++ b/thirdparty/CMakeLists.txt
+@@ -283,7 +283,14 @@
+     set(SDL_METAL ON CACHE BOOL "" FORCE)
+ endif()
+ 
++if(ANDROID)
++    add_library(sdl3_app INTERFACE)
++    target_include_directories(sdl3_app INTERFACE "$<BUILD_INTERFACE:$ENV{XX_SDL}/include>")
++    target_link_libraries(sdl3_app INTERFACE "$<BUILD_INTERFACE:$ENV{XX_SDL}/lib/libSDL3.so>")
++    add_library(SDL3::SDL3 ALIAS sdl3_app)
++else()
+ add_subdirectory(sdl3)
++endif()
+ 
+ #=============================================================================
+ # DXC API headers (vendored from DirectXShaderCompiler, runtime-loaded)
+diff --git a/src/ui/vulkan/vulkan_presenter.cpp b/src/ui/vulkan/vulkan_presenter.cpp
+--- a/src/ui/vulkan/vulkan_presenter.cpp
++++ b/src/ui/vulkan/vulkan_presenter.cpp
+@@ -1439,6 +1439,10 @@
+   VkSwapchainKHR swapchain;
+   VkResult swapchain_create_result =
+       dfn.vkCreateSwapchainKHR(device, &swapchain_create_info, nullptr, &swapchain);
++#if REX_PLATFORM_ANDROID
++  // (the window just went away: no fault of HDR's)
++  if (swapchain_create_result == VK_ERROR_SURFACE_LOST_KHR) return VK_NULL_HANDLE;
++#endif
+   if (swapchain_create_result != VK_SUCCESS && picked_hdr) {
+     // The normal picture then. (The old swapchain is retired even by a failure. Should it be in the
+     // way still, the caller starts over with a new surface, and HDR is refused by then.)

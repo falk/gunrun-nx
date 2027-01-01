@@ -464,7 +464,7 @@ namespace {
         f.atPoint = AtPlace;
         f.unseenTo = UnseenTo;
         f.weapons = {"Shotgun", "Rocket Launcher", "Flame Shot", "Heavy Machine Gun", "Laser Gun", "Enemy Chaser",
-                     "Iron Lizard", "Drop Shot", "Super Grenade", "Thunder Cloud", "Dual Machine Gun"};
+                     "Iron Lizard", "Drop Shot", "Super Grenade", "Thunder Cloud", "Two Machine Guns"};
         f.infiniteAmmo = InfiniteAmmo;
         f.infiniteHealth = InfiniteArmour;
         f.vehicle = "Slug";

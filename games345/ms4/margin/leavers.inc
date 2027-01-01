@@ -303,6 +303,13 @@ void at(Place place, const void *board, const uint32_t *a) {
         if (set.left && set.layer) layer(ram, set.layer);
 }
 
+// Nothing that has left the picture is kept just now
+inline bool none() {
+    for (const auto &set : sets)
+        if (set.left) return false;
+    return true;
+}
+
 inline uint32_t key(int obj, uint32_t life) { return uint32_t(obj + 1) << 24 | (life & 0xffffff); }
 
 // Before a line's list is read: whose columns to look out for, so that a thing is never drawn twice while the list

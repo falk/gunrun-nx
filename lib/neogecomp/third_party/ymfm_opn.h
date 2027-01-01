@@ -697,10 +697,14 @@ public:
 	// generate one sample of sound
 	void generate(output_data *output, uint32_t numsamples = 1);
 
+	// GunRun: each channel's level, in 1/256: FM 1 to 4, ADPCM-A 1 to 6, ADPCM-B, SSG A to C (null: as they are)
+	void set_levels(const int32_t *levels) { m_levels = levels; m_ssg.set_levels(levels ? levels + 11 : nullptr); }
+
 protected:
 	// internal helpers
 	void update_prescale();
 	void clock_fm_and_adpcm();
+	template<class Engine> void add_at_levels(Engine const &play, int32_t const *levels, int count, fm_engine::output_data &sum);
 
 	// internal state
 	opn_fidelity m_fidelity;            // configured fidelity
@@ -715,6 +719,7 @@ protected:
 	ssg_resampler<output_data, 2, true> m_ssg_resampler; // SSG resampler helper
 	adpcm_a_engine m_adpcm_a;           // ADPCM-A engine
 	adpcm_b_engine m_adpcm_b;           // ADPCM-B engine
+	const int32_t *m_levels = nullptr;  // set_levels
 	int32_t m_a_prev[2] = {}, m_a_cur[2] = {}; // ADPCM-A: the last two steps (joined by a line)
 	uint8_t m_a_phase = 0;
 };

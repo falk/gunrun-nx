@@ -2,6 +2,12 @@
 // columns are continued. The scrolling streamer owns every column once inside the stage. A bridge must never be made
 // over a pit.
 extern uint8_t *bus_wram(void);
+#include "../feet.inc"
+
+void feet_exec(unsigned a0, unsigned a6, unsigned d0, unsigned d1) {
+    uint8_t *ram = bus_wram();
+    feet_look(ms2_wide ? ram : NULL, a0, a6, (int)d0, (int)d1);
+}
 
 void ms2_ground(void) {
     if (!ms2_playpad) return;
@@ -13,6 +19,13 @@ void ms2_ground(void) {
     unsigned desc = ((unsigned)layer[0x2c] << 24) | (layer[0x2d] << 16) | (layer[0x2e] << 8) | layer[0x2f];
     int cam = -(int16_t)((layer[0] << 8) | layer[1]);
     uint8_t *grid = layer + 0x86;
+    // Where the ground ends in the wide picture, the way ends too, but never before the cartridge's own end (28 + 264).
+    // Mission 5, the hall before the subway: the wall behind the way out stands before everybody. After the fight the
+    // game itself walks the players out. Mission 6, the hut in the snow: the slope behind it goes down under the picture
+    // until the camera has followed it to its foot.
+    int ends = desc == 0x55452 ? 1640 + 292 : desc == 0x56638 && cam < 2452 ? 2560 : 32767;
+    int way = ends - cam < 292 ? 292 : ends - cam > 305 + ms2_playpad ? 305 + ms2_playpad : ends - cam;
+    for (int a = 0x8ed30; a <= 0x8ed38; a += 8) ms2_put(ms2_live_rom, a, way - (15 - ms2_playpad));
     // Mission 2, pyramid, first left-hand switchback. The 400-wide left limit places P1 at world X 231 while the
     // original collision starts at 232. Continue the lower step by one cell on the visible ledge. Check the loaded
     // slope and camera before touching the ring.

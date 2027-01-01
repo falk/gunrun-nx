@@ -37,7 +37,7 @@ unsigned GetCurrentProcessId() { return unsigned(getpid()); }
 namespace {
 // This program, and the words it was started with
 std::filesystem::path Self() {
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__ANDROID__)
   return rex::filesystem::GetExecutablePath();
 #else
   std::error_code none;
@@ -75,7 +75,10 @@ bool Zombie(int process) {
 #endif
 }
 // Starts a program that lives on by itself (its parent is gone at once: nobody has to wait for it)
-bool Start(std::vector<std::string> words) {
+bool Start([[maybe_unused]] std::vector<std::string> words) {
+#ifdef __ANDROID__
+  return false;  // (the app starts the game again: StartAgain, metalslugxx_menu.cpp)
+#else
   std::vector<char*> argv;
   for (std::string& w : words) argv.push_back(w.data());
   argv.push_back(nullptr);
@@ -91,6 +94,7 @@ bool Start(std::vector<std::string> words) {
   int state = 0;
   waitpid(child, &state, 0);
   return WIFEXITED(state) && !WEXITSTATUS(state);
+#endif
 }
 void Put(const std::filesystem::path& from, wchar_t* to, unsigned size) {
   const std::wstring w = from.wstring();

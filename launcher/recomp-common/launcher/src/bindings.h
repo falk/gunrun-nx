@@ -42,7 +42,7 @@ namespace recomp {
 
 inline constexpr int kBindPlayers = 2;    // how many players a table has unless it says
 inline constexpr int kBindMaxPlayers = 4; // ... and the most it can say
-inline constexpr int kBindMaxActions = 32;
+inline constexpr int kBindMaxActions = 48;
 
 // How far a trigger goes before it counts as pressed (of SDL's 0 to 32767): a game's, the launcher's choosing of one for
 // an action, and its Controllers test
@@ -319,12 +319,91 @@ inline bool MenuActionHeld(const Bindings &b, const BindTable &table, const bool
 //   [gamepad1]
 //   state_slot_next = dpright      (a button the game does not use, or a back paddle Steam Input gives one)
 inline constexpr BindAction kStateActions[] = {
-    {"state_save", "Save state", {}, {}},
-    {"state_load", "Load state", {}, {}},
-    {"state_slot_prev", "Save-state slot before", {}, {}},
-    {"state_slot_next", "Save-state slot after", {}, {}},
+    {"state_save", "Save state", {SDL_SCANCODE_F5}, {}},
+    {"state_load", "Load state", {SDL_SCANCODE_F9}, {}},
+    {"state_slot_prev", "Save-state slot before", {SDL_SCANCODE_F6}, {}},
+    {"state_slot_next", "Save-state slot after", {SDL_SCANCODE_F7}, {}},
 };
 inline constexpr int kStateActionCount = static_cast<int>(sizeof(kStateActions) / sizeof(kStateActions[0]));
+// The other hotkeys: keys for the program, not for the game (a port's table has them behind the save states' four). No
+// gamepad buttons. Esc, F1 and F11 are fixed (ReservedKey).
+inline constexpr BindAction kHotActions[] = {
+    {"pause", "Pause", {SDL_SCANCODE_P}, {}},
+    {"step", "One picture on, while paused", {SDL_SCANCODE_O}, {}},
+    {"slower", "Slower", {SDL_SCANCODE_MINUS}, {}},
+    {"faster", "Faster", {SDL_SCANCODE_EQUALS}, {}},
+    {"run_record", "Record a run", {SDL_SCANCODE_F8}, {}},
+    {"screenshot", "Screenshot", {SDL_SCANCODE_F12}, {}},
+    {"test", "Test button", {SDL_SCANCODE_F2}, {}},
+    {"service", "Service button", {SDL_SCANCODE_F3}, {}},
+    {"debug_menu", "Debug menu", {}, {}}, // (nothing until the player gives it a key)
+};
+enum HotAction { kHotPause, kHotStep, kHotSlower, kHotFaster, kHotRecord, kHotShot, kHotTest, kHotService, kHotDebug, kHotActionCount };
+inline bool KeyOnly(const char *name) {
+    for (const BindAction &one : kHotActions) {
+        if (std::strcmp(one.name, name) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+// One of the hotkeys, the save states' and Quit to launcher among them
+inline bool IsHotkey(const char *name) {
+    for (const BindAction &one : kStateActions) {
+        if (std::strcmp(one.name, name) == 0) {
+            return true;
+        }
+    }
+    return KeyOnly(name) || std::strcmp(name, kQuitAction.name) == 0;
+}
+inline bool ReservedKey(SDL_Scancode key) { return key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_F1 || key == SDL_SCANCODE_F11; }
+// A hotkey whose key a control of the game has too is left with none
+inline bool SettleHotkeys(Bindings &b, const BindTable &table) {
+    bool changed = false;
+    for (int hot = 0; hot < table.count; hot++) {
+        for (int player = 0; IsHotkey(table.actions[hot].name) && player < table.players; player++) {
+            for (int who = 0; who < table.players; who++) {
+                for (int other = 0; other < table.count; other++) {
+                    SDL_Scancode &key = b.key[player][hot];
+                    if (key != SDL_SCANCODE_UNKNOWN && b.key[who][other] == key && !IsHotkey(table.actions[other].name)) {
+                        key = SDL_SCANCODE_UNKNOWN;
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+    return changed;
+}
+// Which of kHotActions this key is (-1: none, or a control of the game has it)
+inline int HotOfKey(const Bindings &b, const BindTable &table, SDL_Scancode key) {
+    int found = -1;
+    for (int player = 0; key != SDL_SCANCODE_UNKNOWN && player < table.players; player++) {
+        for (int action = 0; action < table.count; action++) {
+            if (b.key[player][action] != key) {
+                continue;
+            }
+            if (!IsHotkey(table.actions[action].name)) {
+                return -1;
+            }
+            for (int hot = 0; hot < kHotActionCount; hot++) {
+                found = std::strcmp(kHotActions[hot].name, table.actions[action].name) == 0 ? hot : found;
+            }
+        }
+    }
+    return found;
+}
+// Such a key is held now
+inline bool HotHeld(const Bindings &b, const BindTable &table, HotAction hot, const bool *keys) {
+    const int action = ActionNamed(table, kHotActions[hot].name);
+    for (int player = 0; action >= 0 && player < table.players; player++) {
+        const SDL_Scancode key = b.key[player][action];
+        if (key != SDL_SCANCODE_UNKNOWN && keys[key] && HotOfKey(b, table, key) == hot) {
+            return true;
+        }
+    }
+    return false;
+}
 enum StatePress : unsigned { kStateSave = 1, kStateLoad = 2, kStateSlotPrev = 4, kStateSlotNext = 8 };
 
 // Their presses: each true once, as it goes down (held when the game starts: no press until let go), as kState... bits

@@ -25,6 +25,9 @@
 
 REXCVAR_DEFINE_BOOL(capture_keep, false, "Options", "Instant replay");
 REXCVAR_DECLARE(int32_t, audio_filter_hz);
+REXCVAR_DECLARE(int32_t, screenshot_key);
+REXCVAR_DECLARE(int32_t, debug_key);
+const char* msxx_makers_open();  // metalslugxx_own.cpp
 
 namespace metalslugxx {
 namespace {
@@ -157,13 +160,20 @@ void CaptureStep() {
 void CaptureKeys() {
   static bool was = false;
   const auto down = [](int k) { return (GetAsyncKeyState(k) & 0x8000) != 0; };
-  const bool now = down(VK_F12) && !rex::options::away;
+  const bool now = down(REXCVAR_GET(screenshot_key)) && !rex::options::away;
   if (now && !was) {
     if (!down(VK_MENU)) CaptureShot();
     else if (down(VK_SHIFT)) CaptureLast();
     else CaptureVideo();
   }
   was = now;
+  // The Debug menu hotkey: as the row Open debug menu, or why not
+  static bool makers_was = false;
+  const int key = REXCVAR_GET(debug_key);
+  const bool makers = key && down(key) && !rex::options::away;
+  if (makers && !std::exchange(makers_was, makers))
+    if (const char* no = msxx_makers_open()) cap_say(no);
+  makers_was = makers;
 }
 void CaptureVideo() { cap_video(); }
 void CaptureLast() { cap_last(); }

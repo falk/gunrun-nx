@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the app says while a game runs, on top of strings.xml -->
+<resources>
+    <string name="rewind">REMBOB.</string>
+    <string name="fast_forward">AVANCE</string>
+    <string name="point_set">REPÈRE</string>
+    <string name="point_back">REVENIR</string>
+    <string name="step">1 IMAGE</string>
+    <string name="resume">REPRENDRE</string>
+    <string name="media_where">Vos captures sont dans Pictures/GunRun, vos vidéos dans Movies/GunRun.</string>
+    <string name="border_added">L\'image est dans le menu : Image, Bordure.</string>
+    <string name="border_not_added">Cette image n\'a pas pu être copiée.</string>
+</resources>

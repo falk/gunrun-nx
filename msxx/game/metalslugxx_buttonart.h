@@ -13,6 +13,7 @@
 
 #include <rex/logging.h>
 #include <rex/options.h>
+#include <rex/system/xmemory.h>
 
 #include "../menu/text.h"
 #include "metalslugxx_pads.h"
@@ -152,9 +153,9 @@ inline uint32_t PlaceOf(uint32_t x, uint32_t y, uint32_t pitch, bool tiled) {
   return ((o & ~511u) << 3) + ((o & 448) << 2) + (o & 63) + ((y & 16) << 7) + ((((y & 8) >> 2) + (x >> 3) & 3) << 6);
 }
 template <typename F> void EachPoint(uint8_t* base, const Picture& p, F one) {
-  // (the game's own address, as its Direct3D keeps it; from E0000000 on they lie 4 KB further in ours)
+  // (the game's own address, as its Direct3D keeps it; from E0000000 on they lie 4 KB further in ours, except on x86-64 Linux)
   const uint32_t address = p.fetch[1] & 0xFFFFF000;
-  uint8_t* const at = base + address + (address >= 0xE0000000u ? 0x1000 : 0);
+  uint8_t* const at = base + address + rex::memory::detail::PhysicalHostOffset(address);
   const uint32_t pitch = (p.fetch[0] >> 22 & 0x1FF) * 32;
   for (uint32_t y = 0; y < kSide; ++y)
     for (uint32_t x = 0; x < kSide; ++x) one(at + PlaceOf(x, y, pitch, p.fetch[0] >> 31), y * kSide + x);

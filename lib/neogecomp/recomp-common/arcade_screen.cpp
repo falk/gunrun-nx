@@ -3,6 +3,7 @@
 // arcade_screen.h: Switchres's exact-rate modes (Windows), the screen's refresh clock (Windows, macOS, Linux), and the
 // frames synced to the screen with a frame delay.
 #include "arcade_screen.h"
+#include "../../../shared/slug_crt.h"
 
 #include <algorithm>
 #include <atomic>
@@ -14,9 +15,7 @@
 #include <thread>
 
 #ifdef _WIN32
-#define SR_WIN32_STATIC
 #include <windows.h>
-#include <switchres_wrapper.h> // (downloaded at build time: switchres.cmake)
 #elif defined(__APPLE__)
 #include <TargetConditionals.h>
 #include <dlfcn.h>
@@ -32,154 +31,23 @@
 
 namespace recomp::sdl {
 
-#ifdef _WIN32
-
-namespace {
-    bool switchresUp = false;   // (sr_init done)
-    bool switchresMade = false; // (the desktop in a mode it made)
-    // (the geometry the next mode has: SwitchresGeometry; and the mode made, to make again: SwitchresAdjust)
-    double geometrySize = 1.0;
-    int geometryAcross = 0, geometryDown = 0;
-    int madeWidth = 0, madeHeight = 0;
-    double madeRate = 0;
-    void SetGeometryOptions() {
-        char value[32];
-        snprintf(value, sizeof value, "%.4f", geometrySize);
-        sr_set_option("h_size", value);
-        snprintf(value, sizeof value, "%d", geometryAcross);
-        sr_set_option("h_shift", value);
-        snprintf(value, sizeof value, "%d", geometryDown);
-        sr_set_option("v_shift", value);
-    }
-
-    // (Switchres's own lines, in the game's log)
-    void SwitchresSays(const char *format, ...) {
-        va_list args;
-        va_start(args, format);
-        fputs("switchres: ", stderr);
-        vfprintf(stderr, format, args);
-        va_end(args);
-    }
-} // namespace
-
-bool SwitchresBuilt() {
-    return true;
-}
-
-bool SwitchresMake(int screen, const char *monitor, int width, int height, double rate, MadeMode &made, std::string &error,
-                   bool interlaced) {
-    SwitchresRestore();
-    sr_init();
-    switchresUp = true;
-    sr_set_log_level(2);
-    sr_set_log_callback_info(reinterpret_cast<void *>(&SwitchresSays));
-    sr_set_log_callback_error(reinterpret_cast<void *>(&SwitchresSays));
-    sr_set_log_callback_debug(reinterpret_cast<void *>(&SwitchresSays));
-    sr_set_disp(-1); // (the settings every screen it adds starts from)
-    sr_set_monitor(monitor);
-    // (the board's picture is never doubled, nor interlaced unless it is sent so (480i, more lines than 15 kHz has
-    // room for at once): a mode of its own lines, or none)
-    sr_set_option("interlace", interlaced ? "1" : "0");
-    sr_set_option("doublescan", "0");
-    // (the mode added to the driver's list when the game starts and taken out at the end, as GroovyMAME can: no modes
-    // installed beforehand with VMMaker; CRT Emudriver, or a stock AMD driver for 31 kHz)
-    sr_set_option("allow_hardware_refresh", "1");
-    SetGeometryOptions();
-    // (the screen chosen, by its Windows name (\\.\DISPLAY2, say): the same screen the window goes to, as SDL has it)
-    char which[CCHDEVICENAME] = "auto";
-    SDL_Rect bounds{};
-    if (SDL_GetDisplayBounds(ChosenDisplay(screen), &bounds)) {
-        MONITORINFOEXA info{};
-        info.cbSize = sizeof info;
-        const POINT middle{bounds.x + bounds.w / 2, bounds.y + bounds.h / 2};
-        if (GetMonitorInfoA(MonitorFromPoint(middle, MONITOR_DEFAULTTOPRIMARY), &info)) {
-            snprintf(which, sizeof which, "%s", info.szDevice);
-        }
-    }
-    fprintf(stderr, "full screen: switchres on %s\n", which);
-    if (sr_init_disp(which, nullptr) < 0) {
-        error = "Switchres could not open the screen";
-        SwitchresRestore();
-        return false;
-    }
-    sr_mode mode{};
-    if (!sr_switch_to_mode(width, height, rate, 0, &mode)) {
-        error = "Switchres could not make or switch to the mode";
-        SwitchresRestore();
-        return false;
-    }
-    switchresMade = true;
-    madeWidth = width;
-    madeHeight = height;
-    madeRate = rate;
-    made.width = mode.width;
-    made.height = mode.height;
-    made.vfreq = mode.vfreq;
-    made.hfreq = mode.hfreq;
-    made.exact = !mode.is_refresh_off && std::fabs(mode.vfreq - rate) < 0.01;
-    return true;
-}
-
-void SwitchresGeometry(const CrtGeometry &geometry, int columns, int boardWidth) {
-    geometrySize = CrtHSize(geometry);
-    geometryAcross = CrtHShift(geometry, columns, boardWidth);
-    geometryDown = geometry.down;
-}
-
-bool SwitchresAdjust(MadeMode &made, std::string &error) {
-    if (!switchresMade) {
-        error = "no mode made";
-        return false;
-    }
-    const uint64_t start = SDL_GetTicksNS();
-    sr_set_disp(0); // (the screen it opened: the options from now are its own)
-    SetGeometryOptions();
-    sr_mode mode{};
-    if (!sr_switch_to_mode(madeWidth, madeHeight, madeRate, 0, &mode)) {
-        error = "Switchres could not make the mode again";
-        return false;
-    }
-    made.width = mode.width;
-    made.height = mode.height;
-    made.vfreq = mode.vfreq;
-    made.hfreq = mode.hfreq;
-    made.exact = !mode.is_refresh_off && std::fabs(mode.vfreq - madeRate) < 0.01;
-    fprintf(stderr, "full screen: switchres made the mode again (h_size %.2f, h_shift %d, v_shift %d) in %.0f ms\n", geometrySize,
-            geometryAcross, geometryDown, (SDL_GetTicksNS() - start) / 1e6);
-    return true;
-}
-
-bool SwitchresActive() {
-    return switchresMade;
-}
-
-void SwitchresRestore() {
-    if (switchresUp) {
-        sr_deinit(); // (the desktop's mode, and the modes it changed, as they were)
-    }
-    switchresUp = switchresMade = false;
-}
-
-#else
-
+// GunRun has a program of its own for the screen's mode (launcher/crt/crt.cpp); this one only follows the refreshes.
 bool SwitchresBuilt() {
     return false;
 }
 bool SwitchresMake(int, const char *, int, int, double, MadeMode &, std::string &error, bool) {
-    error = "this build has no Switchres (Windows only)";
+    error = "the screen is not this program's to switch";
     return false;
 }
 void SwitchresGeometry(const CrtGeometry &, int, int) {}
 bool SwitchresAdjust(MadeMode &, std::string &error) {
-    error = "this build has no Switchres (Windows only)";
+    error = "the screen is not this program's to switch";
     return false;
 }
 bool SwitchresActive() {
-    return false;
+    return slug_crt_on();
 }
 void SwitchresRestore() {}
-
-#endif
 
 // The refresh clock (arcade_screen.h): a thread of the system's that is woken at each refresh of the window's screen,
 // on every desktop system that can say when one happens. Windows: D3DKMTWaitForVerticalBlankEvent. macOS: a CVDisplayLink
@@ -684,7 +552,7 @@ int CrtHShift(const CrtGeometry &geometry, int columns, int boardWidth) {
 
 bool ArcadeScreen::SetGeometry(const CrtGeometry &geometry) {
     m_geometry = geometry;
-    if (!SwitchresActive() || m_columns <= 0) {
+    if (m_columns <= 0) {
         return false;
     }
     SwitchresGeometry(m_geometry, m_columns, m_board.width);
@@ -699,36 +567,12 @@ bool ArcadeScreen::SetGeometry(const CrtGeometry &geometry) {
 
 // The arcade screen
 
-void ArcadeScreen::SetFullscreen(SDL_Window *window, const ArcadeChoices &choices, bool full) {
+void ArcadeScreen::SetFullscreen(SDL_Window *window, const ArcadeChoices &choices, bool) {
     m_chosen = choices;
-    if (choices.mode != ArcadeMode::Off && full && choices.switchres && SwitchresBuilt()) {
-        const char *monitor = kMonitorPresets[std::clamp(choices.monitor, 0, kMonitorPresetCount - 1)];
-        const int columns = choices.mode == ArcadeMode::Super ? kSuperColumns : m_board.width;
-        MadeMode made;
-        std::string error;
-        // (a super resolution; where the card can't make one, the board's own columns)
-        SwitchresGeometry(m_geometry, columns, m_board.width);
-        bool madeIt = SwitchresMake(choices.screen, monitor, columns, m_board.lines, m_board.rate, made, error, m_board.interlaced);
-        m_columns = columns;
-        if (!madeIt && columns != m_board.width) {
-            fprintf(stderr, "full screen: switchres: %s at %dx%d; %dx%d instead\n", error.c_str(), columns, m_board.lines, m_board.width, m_board.lines);
-            SwitchresGeometry(m_geometry, m_board.width, m_board.width);
-            madeIt = SwitchresMake(choices.screen, monitor, m_board.width, m_board.lines, m_board.rate, made, error, m_board.interlaced);
-            m_columns = m_board.width;
-        }
-        if (madeIt) {
-            fprintf(stderr, "full screen: switchres made %dx%d at %.3f Hz (%.3f kHz)%s for monitor %s\n", made.width, made.height,
-                    made.vfreq, made.hfreq / 1000, made.exact ? "" : ", not the board's rate: the monitor's ranges allow no nearer",
-                    monitor);
-            SDL_PumpEvents(); // (the system's word that the desktop changed)
-            SDL_SetWindowFullscreenMode(window, nullptr);
-            return;
-        }
-        fprintf(stderr, "full screen: switchres: %s; a mode the system lists instead\n", error.c_str());
-    } else if (SwitchresActive()) {
-        SwitchresRestore(); // (the Arcade monitor page back to off, or the window out of full screen)
+    // Always the mode the desktop has: a listed one near the board's would be a guess, and a CRT takes harm from a wrong one.
+    if (window) {
+        SDL_SetWindowFullscreenMode(window, nullptr);
     }
-    SetFullscreenMode(window, choices.mode, choices.screen, m_board);
 }
 
 bool ArcadeScreen::SetBoard(SDL_Window *window, const ArcadeBoard &board) {
@@ -776,7 +620,7 @@ void ArcadeScreen::Follow(SDL_Window *window, const ArcadeChoices &choices) {
 }
 
 bool ArcadeScreen::OnArcade(SDL_Window *window) const {
-    return window && (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) && (SDL_GetWindowFullscreenMode(window) || SwitchresActive());
+    return window && SwitchresActive();
 }
 
 bool ArcadeScreen::Paced(SDL_Window *window, const ArcadeChoices &choices, bool online, bool vsync) {

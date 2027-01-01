@@ -273,6 +273,9 @@ inline void prepare(const Screen &screen) {
     Mate moved{};
     for (uint32_t step = 0; step < 6 + 0xFFC0 / 2 && count < kL; step++) {
         const uint32_t obj = step < 6 ? kOwn[step % 3] : (step - 6) * 2;
+        // (two of the questions below, the quickest first: nothing is done before them)
+        static_assert(game.nodesTo <= 0x1000000 && at.first < 0x40 && at.map < 0x40);
+        if (step >= 6 && (ram[obj + at.map] || ram[obj + at.first] > 1 || (ram[obj + at.map + 3] & 1))) continue;
         for (; made < count; made++) f.L[made].own = from3;
         from3 = step < 6;
         const Mate *mate = nullptr;
@@ -591,6 +594,7 @@ inline void prepare(const Screen &screen) {
                     l.held.assign(size_t(w) * kR, 0);
                     l.obs.assign(size_t(w) * kR, 0);
                     l.wrecked.assign(size_t(w), 0);
+                    l.stamp = ++stamps;
                     l.age = 0;
                 }
                 if (l.missed) l.age = 0;
@@ -667,30 +671,35 @@ inline void prepare(const Screen &screen) {
                 // keep what the game shows now, per cell: strips wholly in the 304 the game shows. Others are ring
                 // slots the game may already have refilled with another column (x is taken mod 512) or not yet
                 // rewritten.
+                bool wrote = false;
+                const auto put = [&](auto &to, auto now) {
+                    if (to != now) to = now, wrote = true;
+                };
                 auto see = [&](int c, int r, uint16_t tv, uint16_t av) {
                     const size_t at = size_t(c) * kR + r;
                     const uint32_t p = base + 4u * (uint32_t(c) * h + r);
                     if (tv == pw(prog, p) && (av == pw(prog, p + 2) || !tv)) {
-                        l.seen[at] = 0;
-                        l.held[at] = 0;
-                        l.obs[at] = 1;
+                        put(l.seen[at], uint8_t(0));
+                        put(l.held[at], uint8_t(0));
+                        put(l.obs[at], uint8_t(1));
                         return;
                     }
                     // The game's own change to its map (damage) holds. A ring still being filled (behind a fade, on a
                     // new play) shows passing columns for a few frames, so until it has settled a cell must hold for
                     // half a second; after that a few frames tell a change from a flicker.
                     if (l.ntile[at] == tv && l.nattr[at] == av) {
-                        if (l.held[at] < 255) l.held[at]++;
+                        if (l.held[at] < 255) l.held[at]++, wrote = true;
                     } else {
                         l.ntile[at] = tv;
                         l.nattr[at] = av;
                         l.held[at] = 1;
+                        wrote = true;
                     }
                     if (l.held[at] >= (l.age <= 60 ? 30 : tv ? 4 : 1)) {
-                        l.tile[at] = tv;
-                        l.attr[at] = av;
-                        l.seen[at] = 1;
-                        l.obs[at] = 1;
+                        put(l.tile[at], tv);
+                        put(l.attr[at], av);
+                        put(l.seen[at], uint8_t(1));
+                        put(l.obs[at], uint8_t(1));
                     }
                 };
                 auto onscreen = [&](int line) { return line >= kFirst && line < kFirst + 224; };
@@ -731,8 +740,9 @@ inline void prepare(const Screen &screen) {
                         drawn++;
                         cleared += l.seen[at] && !l.tile[at];
                     }
-                    l.wrecked[c] = drawn >= 3 && cleared * 3 >= drawn * 2;
+                    put(l.wrecked[c], uint8_t(drawn >= 3 && cleared * 3 >= drawn * 2));
                 }
+                if (wrote) l.stamp = ++stamps;
             }
         for (int i = start; i < count; i++) f.L[i].score = most;
     }

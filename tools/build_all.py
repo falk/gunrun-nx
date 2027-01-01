@@ -1,19 +1,20 @@
-"""build_all.py [NAME ...] [--out FOLDER] [--sums LIST]: builds the nine programs (all, or the named: 1 2 2t x 3 4 5 launcher slug-go) with their own build scripts
+"""build_all.py [NAME ...] [--out FOLDER] [--sums LIST]: builds the ten programs (all, or the named: 1 2 2t x 3 4 5 launcher slug-go slug-crt) with their own build scripts
 and says of each whether it is, byte for byte, the one in LIST (lines "sha256 name.exe"; without it slug-private/expected.txt). FOLDER: where the programs go, without it slug-private/out.
 What is missing of the ready-made objects is built first (ready/objects.py; from nothing that takes about an hour)."""
 import argparse,hashlib,os,subprocess,sys,time
 from pathlib import Path
 H=Path(__file__).resolve().parent;S=H.parent
-PROGRAMS={'1':('mslug.exe','games12'),'2':('mslug2.exe','games12'),'2t':('mslug2t.exe','games12'),'x':('mslugx.exe','games12'),'3':('mslug3.exe','games345'),'4':('mslug4.exe','games345'),'5':('mslug5.exe','games345'),'launcher':('GunRun.exe','launcher'),'slug-go':('slug-go.exe','launcher')}
+PROGRAMS={'1':('mslug.exe','games12'),'2':('mslug2.exe','games12'),'2t':('mslug2t.exe','games12'),'x':('mslugx.exe','games12'),'3':('mslug3.exe','games345'),'4':('mslug4.exe','games345'),'5':('mslug5.exe','games345'),'launcher':('GunRun.exe','launcher'),'slug-go':('slug-go.exe','launcher'),'slug-crt':('slug-crt.exe','launcher')}
 a=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter);a.add_argument('names',nargs='*');a.add_argument('--out');a.add_argument('--sums');a=a.parse_args()
 if bad:=[n for n in a.names if n not in PROGRAMS]:sys.exit(f'not known: {bad}; there are {list(PROGRAMS)}')
 MAC=os.environ.get('SLUG_TARGET')=='mac'
+if MAC:PROGRAMS.pop('slug-crt') # (no CRT output there)
 if a.out:os.environ['SLUG_OUT']=str(Path(a.out).resolve())
 sys.path.insert(0,str(H));import slugbuild as B;from sums import sums
 L=Path(a.sums) if a.sums else B.P/'expected.txt';want={l.split()[1]:l.split()[0] for l in L.read_text().splitlines() if l.strip()} if L.exists() else {}
 def run(*c):return subprocess.run([sys.executable,*map(str,c)],capture_output=True,text=True,errors='replace')
-if any(n not in('launcher','slug-go') for n in a.names or PROGRAMS):
-    r=run(S/'ready/objects.py')
+if any(n not in('launcher','slug-go','slug-crt') for n in a.names or PROGRAMS):
+    r=run(S/'ready/objects.py',*(['neogecomp','toolkit1','toolkit2','345',*(n for n in a.names if n in('1','2','2t','x','3','4','5'))] if a.names else [])) # (of the translated games only the named ones: nobody has to have all the ROMs)
     if r.returncode:sys.exit('the ready-made objects are not complete:\n'+(r.stdout+r.stderr)[-1500:])
 if MAC:want={} # (nothing to compare with yet)
 wrong=[];before=sums(B.P)

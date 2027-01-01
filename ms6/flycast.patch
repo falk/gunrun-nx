@@ -4,10 +4,11 @@ Flycast as in https://github.com/PocketLucho/Dolphin-Blue---Recomp, commit 9ec0c
  core/build.h                       |    5 +
  core/chd.h                         |   61 +-
  core/game_config.h                 |   25 +-
+ core/hw/aica/sgc_if.cpp            |   12 +
  core/hw/naomi/awcartridge.h        |    2 +
  core/hw/naomi/naomi_cart.cpp       |    5 +-
  core/hw/pvr/spg.cpp                |   12 +-
- core/hw/pvr/ta_vtx.cpp             |  505 ++++++++++++
+ core/hw/pvr/ta_vtx.cpp             |  608 ++++++++++++++
  core/hw/sh4/aot/aot_boot.cpp       |   13 +-
  core/hw/sh4/aot/aot_dll_api.h      |    9 +-
  core/hw/sh4/aot/aot_executor.cpp   |   81 +-
@@ -21,6 +22,8 @@ Flycast as in https://github.com/PocketLucho/Dolphin-Blue---Recomp, commit 9ec0c
  core/oslib/i18n.cpp                |  273 +------
  core/rend/gles/gles.cpp            |   31 +
  core/rend/transform_matrix.cpp     |   10 +-
+ core/stdclass.cpp                  |    2 +-
+ core/stdclass.h                    |    6 +++++-
  core/ui/gui.cpp                    |   10 +
  core/ui/vnba/vnba_menu_flycast.cpp |   28 +
  shell/libretro/libretro.cpp        |   12 +
@@ -28,7 +31,7 @@ Flycast as in https://github.com/PocketLucho/Dolphin-Blue---Recomp, commit 9ec0c
  shell/libretro/link.T              |    3 +-
  vnba/builder/Makefile              |    5 +-
  vnba/tools/mingw-toolchain.cmake   |    7 +-
- 28 files changed, 873 insertions(+), 3237 deletions(-)
+ 31 files changed, 994 insertions(+), 3239 deletions(-)
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 index 187d6eb..7e7c963 100644
 --- a/CMakeLists.txt
@@ -255,6 +258,45 @@ index 3efc813..afff9c7 100644
 +#define GAME_IDLE_HEAD      0x8C05B3A4u
 +#define GAME_IDLE_HEAD_HASH 0x7FDCDEE4u
 +#define GAME_IDLE_CYCLES    16
+diff --git a/core/hw/aica/sgc_if.cpp b/core/hw/aica/sgc_if.cpp
+index f206767..9494852 100755
+--- a/core/hw/aica/sgc_if.cpp
++++ b/core/hw/aica/sgc_if.cpp
+@@ -30,6 +30,8 @@
+ 
+ #include <algorithm>
+ #include <cmath>
++#include "../ms6/core/ms6_show.h"
++extern "C" { MS6_SHOW int ms6_no_music = 0, ms6_music_level = 100, ms6_effects_level = 100; }	// (the player: its own music is on; how loud, in percent)
+ 
+ #undef FAR
+ 
+@@ -699,15 +701,25 @@ struct ChannelEx
+ 		return true;
+ 	}
+ 
++	// The two halves of its music stream: rings of 0x2000 samples at fixed places (a third one after them has the voices)
++	bool Ms6Music() const { return ccd->LPCTL && ccd->PCMS == 0 && ccd->LEA == 0x2000 && (SA == 0x1F7F80 || SA == 0x1FBFC0); }
++
+ 	void Step(SampleType& mixl, SampleType& mixr)
+ 	{
+ 		SampleType oLeft, oRight, oDsp;
+ 
+ 		Step(oLeft, oRight, oDsp);
++		if (ms6_no_music && Ms6Music())
++			oDsp = 0;
++		const int level = ms6_music_level == ms6_effects_level ? ms6_music_level : Ms6Music() ? ms6_music_level : ms6_effects_level;
++		if (level != 100)
++			oLeft = oLeft * level / 100, oRight = oRight * level / 100, oDsp = oDsp * level / 100;
+ 
+ 		*VolMix.DSPOut += oDsp;
+ 		if (oLeft + oRight == 0 && !config::DSPEnabled)
+ 			oLeft = oRight = oDsp >> 4;
++		if (ms6_no_music && Ms6Music())	// (the player's own plays instead)
++			oLeft = oRight = 0;
+ 
+ 		mixl += oLeft;
+ 		mixr += oRight;
 diff --git a/core/hw/naomi/awcartridge.h b/core/hw/naomi/awcartridge.h
 index 8c07c8f..3c70e0a 100644
 --- a/core/hw/naomi/awcartridge.h
@@ -338,7 +380,7 @@ index bd27b9c..883a38d 100755
  }
  
 diff --git a/core/hw/pvr/ta_vtx.cpp b/core/hw/pvr/ta_vtx.cpp
-index e47eb0e..5be9ebb 100644
+index e47eb0e..aa994e0 100644
 --- a/core/hw/pvr/ta_vtx.cpp
 +++ b/core/hw/pvr/ta_vtx.cpp
 @@ -1,3 +1,4 @@
@@ -387,7 +429,7 @@ index e47eb0e..5be9ebb 100644
  		if (vnbaWideDebug() && maxx - minx >= 500.f)
  			printf("WIDE %s n=%u x %.1f..%.1f y %.1f..%.1f z %g..%g list %d%s\n", sprite ? "sprite" : "strip", count,
  					minx, maxx, miny, maxy, minz, maxz, (int)CurrentList, full && flat ? " -> widen" : "");
-@@ -1331,6 +1354,484 @@ void setTileClipping(rend_context& ctx)
+@@ -1331,6 +1354,583 @@ void setTileClipping(rend_context& ctx)
  	ctx.tileClip.size.y = ymax - ctx.tileClip.origin.y;
  }
  
@@ -860,6 +902,105 @@ index e47eb0e..5be9ebb 100644
 +	std::sort(strips.begin(), strips.end(), [](const auto& x, const auto& y) { return x.first > y.first; });	// from the last, so that the places before it stay right
 +	for (const auto& t : strips) tr.insert(tr.begin() + t.first, t.second);
 +}
++extern "C" { MS6_SHOW int ms6_calm = 0; }	// (the player's row "Screen flashes" Off; without our program: as the arcade)
++// The game's flash: every polygon gets the same amount of a bright fog, at once at its strongest, for 3 pictures, then half, then none.
++// Off: that fog is left out and the picture stays as it is. A white that grows slowly is a real fade, and one that stays is no flash: both are drawn.
++static void ms6Calm(rend_context& ctx)
++{
++	static int age, was; static bool flash;
++	const u32 *table = (const u32 *)FOG_TABLE;
++	const int amount = table[0] >> 8 & 0xff;
++	const u32 c = FOG_COL_RAM.full;
++	bool fog = amount != 0 && (table[127] >> 8 & 0xff) == (u32)amount && (c >> 16 & 0xff) >= 0x80 && (c >> 8 & 0xff) >= 0x80 && (c & 0xff) >= 0x80;
++	if (fog)
++	{
++		fog = false;
++		for (auto *list : { &ctx.global_param_op, &ctx.global_param_pt, &ctx.global_param_tr })
++			for (const PolyParam& p : *list)
++				fog = fog || p.tsp.FogCtrl == 0;
++	}
++	if (!fog)
++	{
++		age = was = 0;
++		return;
++	}
++	if (age++ == 0)
++		flash = amount >= 0x80;
++	else if (amount > was && was < 0x80)
++		flash = false;
++	was = amount;
++	if (age > 12 && amount == 0xff)
++		flash = false;
++	if (!ms6_calm || !flash)
++		return;
++	for (auto *list : { &ctx.global_param_op, &ctx.global_param_pt, &ctx.global_param_tr })
++		for (PolyParam& p : *list)
++			if (p.tsp.FogCtrl == 0)
++				p.tsp.FogCtrl = 2;
++}
++extern "C" { MS6_SHOW int ms6_no_credits = 0; }	// (the player's row "Show credits" Off; without our program: as the arcade)
++// The coin counter, "FREE PLAY" or "CREDIT(S) 2": text cells of 16 x 16 on a grid of 40 x 30, a blank one has no quad. The font's picture has 16 letters
++// a row in the order of ASCII, so the place in it tells the letter. Off: a line with exactly this text on its own leaves the drawing, other text stays.
++static void ms6Credits(rend_context& ctx, u32 from)
++{
++	if (!ms6_no_credits)
++		return;
++	auto& tr = ctx.global_param_tr;
++	const auto at = [](float v, float to) { return std::fabs(v - to) < 0.1f; };
++	struct Cell { u32 pp, font; char c; };
++	std::vector<Cell> line[30][40];
++	for (u32 i = from; i < tr.size(); i++)
++	{
++		const PolyParam& pp = tr[i];
++		if (pp.count != 4 || !pp.pcw.Texture || std::fabs(ctx.verts[pp.first].z - 1.f) > 1e-4f) continue;
++		const Vertex *v = &ctx.verts[pp.first];
++		if (v[0].col[0] == 0 && v[0].col[1] == 0 && v[0].col[2] == 0) continue;	// (the black bars, or a black wipe)
++		float x0 = v[0].x, x1 = x0, y0 = v[0].y, y1 = y0, u = v[0].u, w = v[0].v;
++		for (int k = 1; k < 4; k++)
++		{
++			x0 = std::min(x0, v[k].x); x1 = std::max(x1, v[k].x);
++			y0 = std::min(y0, v[k].y); y1 = std::max(y1, v[k].y);
++			u = std::min(u, v[k].u); w = std::min(w, v[k].v);
++		}
++		if (!at(x1 - x0, 16.f) || !at(y1 - y0, 16.f) || x0 < -0.1f || x0 > 624.1f || y0 < -0.1f || y0 > 464.1f) continue;
++		const int c = (int)(x0 / 16.f + 0.5f), r = (int)(y0 / 16.f + 0.5f), across = (int)(u * 16.f + 0.1f), down = (int)(w * 16.f + 0.1f);
++		if (!at(x0, c * 16.f) || !at(y0, r * 16.f) || across < 0 || across > 15 || down < 2 || down > 7) continue;
++		line[r][c].push_back({ i, pp.tcw.full, (char)(down * 16 + across) });
++	}
++	for (auto& row : line)
++	{
++		char text[41] = {};
++		int first = 40, last = -1;
++		u32 font = 0;
++		bool one = true;	// (one font, one letter a cell)
++		for (int c = 0; c < 40; c++)
++		{
++			text[c] = ' ';
++			if (row[c].empty()) continue;
++			text[c] = row[c][0].c;
++			if (text[c] == ' ') continue;
++			if (last < 0) first = c, font = row[c][0].font;
++			one = one && row[c].size() == 1 && row[c][0].font == font;
++			last = c;
++		}
++		if (last < 0 || !one) continue;
++		text[last + 1] = 0;
++		const char *t = text + first;
++		bool counter = !strcmp(t, "FREE PLAY");
++		if (!counter && !strncmp(t, "CREDIT", 6))
++		{
++			t += 6;
++			if (!strncmp(t, "(S)", 3)) t += 3;
++			else if (*t == 'S') t++;
++			while (*t == ' ') t++;
++			while (*t >= '0' && *t <= '9') t++;
++			counter = !*t;
++		}
++		if (counter)
++			for (int c = first; c <= last; c++)
++				for (const Cell& cell : row[c]) tr[cell.pp].count = 0;
++	}
++}
 +static void ms6Extend2D(rend_context& ctx, u32 from)
 +{
 +	if (!ms6_bars)
@@ -872,13 +1013,17 @@ index e47eb0e..5be9ebb 100644
  static void ta_parse_vdrc(TA_context* ctx, bool primRestart)
  {
  	verify(vd_ctx == nullptr);
-@@ -1358,6 +1859,10 @@ static void ta_parse_vdrc(TA_context* ctx, bool primRestart)
+@@ -1358,6 +1958,14 @@ static void ta_parse_vdrc(TA_context* ctx, bool primRestart)
  				break;
  			}
  
 +		if (childCtx->nextContext == nullptr) ms6ListLog(vd_rc);
 +		if (childCtx->nextContext == nullptr)
++			ms6Calm(vd_rc);
++		if (childCtx->nextContext == nullptr)
 +			ms6Extend2D(vd_rc, pass == 0 ? 0 : vd_rc.render_passes.back().tr_count);
++		if (childCtx->nextContext == nullptr)
++			ms6Credits(vd_rc, pass == 0 ? 0 : vd_rc.render_passes.back().tr_count);
 +
  		// Disable blending for opaque polys of the first pass
  		if (pass == 0)
@@ -4585,6 +4730,37 @@ index 847cbd3..497155d 100644
  		}
  		else
  		{
+diff --git a/core/stdclass.cpp b/core/stdclass.cpp
+--- a/core/stdclass.cpp
++++ b/core/stdclass.cpp
+@@ -208,7 +208,7 @@
+     state = false;
+ }
+ 
+-#if defined(__ANDROID__) && (HOST_CPU == CPU_ARM64 || HOST_CPU == CPU_X64)
++#if (defined(__ANDROID__) && (HOST_CPU == CPU_ARM64 || HOST_CPU == CPU_X64)) || (defined(__linux__) && HOST_CPU == CPU_ARM64)
+ const unsigned long PAGE_SIZE = (unsigned long)sysconf(_SC_PAGESIZE);
+ #endif
+ 
+diff --git a/core/stdclass.h b/core/stdclass.h
+--- a/core/stdclass.h
++++ b/core/stdclass.h
+@@ -17,10 +17,14 @@
+ #if defined(__ANDROID__)
+ #undef PAGE_MASK
+ #endif
+-#if defined(__ANDROID__) && (HOST_CPU == CPU_ARM64 || HOST_CPU == CPU_X64)
++#if (defined(__ANDROID__) && (HOST_CPU == CPU_ARM64 || HOST_CPU == CPU_X64)) || (defined(__linux__) && HOST_CPU == CPU_ARM64)
+ #undef PAGE_SIZE
+ extern const unsigned long PAGE_SIZE;
++#ifdef __ANDROID__
+ #define MAX_PAGE_SIZE 16384
++#else
++#define MAX_PAGE_SIZE 65536
++#endif
+ #elif defined(__APPLE__) && defined(__aarch64__)
+ #define PAGE_SIZE 16384
+ #elif !defined(PAGE_SIZE)
 diff --git a/core/ui/gui.cpp b/core/ui/gui.cpp
 index c5b404f..d0d741d 100644
 --- a/core/ui/gui.cpp

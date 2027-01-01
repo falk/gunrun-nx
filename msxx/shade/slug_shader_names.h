@@ -26,6 +26,7 @@ constexpr SlugShader kSlugShaders[] = {
     {"scanlines-dark", "Scanlines: dark", "slug/scanlines-dark.slangp"},
     {"sharp-bilinear", "Sharp bilinear", "slug/sharp-bilinear.slangp"},
     {"bilinear", "Bilinear", "slug/bilinear.slangp"},
+    {"bicubic", "Bicubic", "slug/bicubic.slangp"},
     {"xbrz", "xBRZ", "xbrz/xbrz-freescale-multipass.slangp"},
     {"scalefx", "ScaleFX", "scalefx/scalefx.slangp"},
     {"your-own", "Your own", ""},
@@ -50,7 +51,7 @@ inline std::vector<std::string> SlugShaderNames() {
 // The Shader setting itself, for every list it is in: 3, 4 and 5's (runtime/features.cpp), 1, 2 and X's menu and the launcher's
 inline recomp::FeatureInfo SlugShaderFeature(const char *category = "Display", unsigned flags = 0) {
     return {"shader", category, "Shader",
-            "Makes the picture look like an old monitor, using RetroArch's shaders. CRT Geom is a curved arcade monitor. CRT Lottes is bright and slightly curved. CRT Guest is flat and sharp. CRT Royale is the closest to a real monitor's glass, and the slowest. CRT Light suits slower computers. CRT Newpixie adds ghosting, a slight curve and color fringes. Scanlines adds only the lines. Bilinear softens the whole picture, and Sharp bilinear only the edges of the pixels. xBRZ and ScaleFX smooth out the pixels instead. Your own uses a .slangp preset from the shaders folder, which you pick under Your own preset.",
+            "Makes the picture look like an old monitor, using RetroArch's shaders. CRT Geom is a curved arcade monitor. CRT Lottes is bright and slightly curved. CRT Guest is flat and sharp. CRT Royale is the closest to a real monitor's glass, and the slowest. CRT Light suits slower computers. CRT Newpixie adds ghosting, a slight curve and color fringes. Scanlines adds only the lines. Bilinear softens the whole picture, Bicubic a bit less, and Sharp bilinear only the edges of the pixels. xBRZ and ScaleFX smooth out the pixels instead. Your own uses a .slangp preset from the shaders folder, which you pick under Your own preset.",
             flags | recomp::kFeatureMenuChoices, SlugShaderNames(), {kShaderIds, kShaderIds + kShaderCount},
             {std::begin(kShaderNumbered), std::end(kShaderNumbered)}};
 }

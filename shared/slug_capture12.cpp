@@ -25,6 +25,7 @@
 
 extern "C" uint8_t *bus_wram(void);
 extern "C" int slug_attack_on(void); // slug_attack.h
+extern "C" const char *slug_attack_not_here(void);
 extern "C" int ng_screen_w, ng_cpu_factor;
 extern "C" const uint32_t *display_crop(const uint32_t *argb, int *w);
 /* slug_training.cpp's */
@@ -404,7 +405,7 @@ void cap12_turn(ng_input_t *in) {
     }
     if (wanted && slug_attack_on()) {
         wanted = kNone;
-        cap_say(SLUG_CAP_ATTACK);
+        cap_say(slug_attack_not_here());
     }
     if (wanted) {
         const int asked = wanted, was = doing;

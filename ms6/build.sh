@@ -6,6 +6,7 @@
 #   flycast.patch   every line of Flycast itself that we changed; Flycast is the folder above, with core/ and the patch already in it
 #   linux.sh, linux.cmake   the same for Linux: SYSTEM=linux build.sh OUT
 #   mac.sh   the same on a Mac: SYSTEM=mac build.sh OUT
+#   android.sh   the same for the Android app: SYSTEM=android build.sh OUT (the three libraries tools/android_apk.py packs)
 #   ../../gen       the game's translated code, made from the player's ROM (scripts/gen.sh); never in the source folder
 # The menu, shaders, score attack and recorder are the other games' own files, read from slug-src (never changed from here); its libraries from slug-private.
 set -e
@@ -35,14 +36,15 @@ core() {
 	export LLVM_MINGW=$TOOLS; [ "$HIDE" ] && export CFLAGS="$HIDE $CFLAGS" CXXFLAGS="$HIDE $CXXFLAGS"	# (cmake reads these when it sets the folder up)
 	[ -f "$CORE/build.ninja" ] || [ -f "$CORE/Makefile" ] || "$CMAKE" -S "$FLY" -B "$CORE" -G "${GENERATOR:-Ninja}" -DCMAKE_MAKE_PROGRAM="$NINJA" -DCMAKE_BUILD_TYPE=Release $TOOLCHAIN -DLIBRETRO=ON -DMS6_MINIMAL=ON \
 		-DUSE_BREAKPAD=OFF -DUSE_LUA=OFF -DUSE_OPENMP=OFF -DUSE_DX9=OFF -DUSE_DX11=OFF -DUSE_VULKAN=OFF -DWITH_SYSTEM_ZLIB=ON -DZLIB_LIBRARY="$ZLIBLIB" -DZLIB_INCLUDE_DIR="$ZLIBINC" "${COREOPT[@]}"
-	nice "$NINJA" -C "$CORE" -j $JOBS
-	cp "$CORE/flycast_libretro.$SO" "$OUT/"
+	nice ${LIMIT:+timeout $LIMIT} "$NINJA" -C "$CORE" -j $JOBS
+	cp "$CORE/flycast_libretro.$SO" "$OUT/${CORELIB:-}"
+	[ -z "$CORELIB" ] || "$STRIP" --strip-unneeded "$OUT/$CORELIB"
 }
 game() {	# only what is newer is compiled again
 	mkdir -p "$TMP/game"; cd "$FLY"
 	export CXX F="-std=c++17 -O2 -fno-strict-aliasing -w -DNDEBUG -DTARGET_NO_AREC -Icore -Icore/deps -Icore/deps/nowide/include $GAMEOPT"
 	for f in "${GEN:-$MS6/gen}"/aot_gen_*.cpp core/hw/sh4/aot/aot_dll_shim.cpp; do o=$TMP/game/$(basename "$f" .cpp).o; [ "$o" -nt "$f" ] || printf '%s\n%s\n' "$f" "$o"; done |
-		nice xargs ${XARGS--r} -P $JOBS -n 2 sh -c '"$CXX" $F -c "$0" -o "$1.part" && mv "$1.part" "$1"'
+		nice ${LIMIT:+timeout $LIMIT} xargs ${XARGS--r} -P $JOBS -n 2 sh -c '"$CXX" $F -c "$0" -o "$1.part" && mv "$1.part" "$1"'
 	"$CXX" -shared -o "$OUT/$GAMELIB" "$TMP"/game/*.o $GAMELINK
 }
 player() {
@@ -56,6 +58,11 @@ player() {
 	cc over6.cpp over6 -I$LAUNCHER/port -I$LAUNCHER/recomp-common
 	cc wait6.cpp wait6 -I$LAUNCHER/port -I$LAUNCHER/recomp-common
 	cc shade6.cpp shade6 "${DRAW[@]}"
+	[ $SYSTEM != android ] || cc phone6.cpp phone6
+	# the player's own music
+	local MUSIC=("-DSLUG_GAME_HEADER=\"$SHARED/slug_songs.h\"" -I$NEO/machine -I$NEO/port)
+	cc music6.cpp music6 "${MUSIC[@]}" "${MENU[@]}"; cc $NEO/port/soundtrack.cpp soundtrack "${MUSIC[@]}" "${MENU[@]}"
+	cc $NEO/machine/soundtrack.cpp music "${MUSIC[@]}" "${MENU[@]}"; cc $NEO/port/decoders.cpp decoders
 	cc ms6play.cpp ms6play -Iattackhud -I$SHARED/training -I$LAUNCHER/recomp-common -I$SHARED -I$FLY/core/deps/libretro-common/include -I$ZLIBINC -I$SDL/include
 	# the other games'
 	cc $SHARED/look/recomp-common/menu.cpp menu "${MENU[@]}"
@@ -71,7 +78,8 @@ player() {
 	cc $O/attack6.cpp attack -Iattackhud -I$SHARED/training "${MENU[@]}"
 	cc $O/capture6.cpp capture "${MENU[@]}" -I$NEO/third_party -I$LAUNCHER/port -I$SLUG/lib/faac/include
 	local utf8=(); [ $SYSTEM != windows ] || { "$TOOLS/bin/windres" -O coff "$SHARED/utf8.rc" "$O/utf8.o"; utf8=(utf8.o); }	# its text is UTF-8: folders with any letters
-	cd "$O"; "$CXX" $PLAYLINK "${utf8[@]}" ms6play.o menu6.o buttons6.o over6.o wait6.o menu.o shade6.o shading.o border.o settings.o attack.o hdr.o capture.o "$ENCODERS" "$SDLLIB" "$ZLIBLIB" -o "$OUT/ms6play$EXE" $SYSLIBS
+	cd "$O"; [ $SYSTEM != android ] || { "$CXX" $PLAYLINK -o "$OUT/libmslug6.so" ./*.o "$ENCODERS" "$SDLLIB" $SYSLIBS; return; }	# (the app has the shaders and the other libraries)
+	"$CXX" $PLAYLINK "${utf8[@]}" ms6play.o menu6.o buttons6.o over6.o wait6.o menu.o shade6.o shading.o border.o settings.o attack.o hdr.o capture.o music6.o soundtrack.o music.o decoders.o "$ENCODERS" "$SDLLIB" "$ZLIBLIB" -o "$OUT/ms6play$EXE" $SYSLIBS
 	cp "$SDLLIB" "$OUT/"; [ "$LIBRASHADER" = none ] || cp "$LIBRASHADER" "$OUT/"; cp -r "$PRIVATE/parts/engine/shaders" "$PRIVATE/parts/engine/borders" "$OUT/"
 }
 for part in $PARTS; do $part; echo "$part done"; done

@@ -34,6 +34,10 @@ inline bool touch(const Layer &layer, int from, int to) {
 #if MARGIN_GAME == 5
 static bool plain(const Layer &layer, const std::vector<uint8_t> &prog) {
     if (layer.mirror || ms5::Scenes::stretches(layer.base) || layer.base == ms5::Scenes::kRooms) return false;
+    if ((layer.base == ms5::ends::kHall || layer.base == ms5::ends::kMachine) &&
+        (touch(layer, 16 * ms5::ends::kHallFrom - 48, 16 * ms5::ends::kHallFrom) ||
+         touch(layer, 16 * ms5::ends::kHallTo, 16 * ms5::ends::kHallTo + 48)))
+        return false;
     if (layer.terrain || layer.repeat || ms5::Scenes::wraps(layer.base)) return true;
     for (const auto &entry : ms5::ends::table)
         if ((entry.right ? touch(layer, 16 * layer.w, 16 * layer.w + 48) : touch(layer, -48, 0)) &&

@@ -13,11 +13,20 @@
 #include "../../margin/shots.h"
 #include "../../margin/early.h"
 #include "../../margin/demo.h"
+#include "../../margin/foe.h"
 
 namespace margin::reach {
 constexpr auto &limits = game.limits;
 constexpr uint32_t kTable = limits.table, kGround = limits.ground;
+constexpr int kWall = 0xc8; // Cells C8 to CB: the side of a platform or a wall. Nobody stands on one, a platform ends before it
 constexpr int kRects = limits.rects, kLeft = limits.left, kWidth = limits.width, kRight = kLeft + kWidth, kColumn = 128;
+// Locked fights where the ground ends in the side area with nothing beyond it in the picture, though another floor above
+// it goes on: {map, scroll, the furthest left}. The original's limit never let anybody reach these ends.
+struct Stop {
+    uint32_t map;
+    int scroll, left;
+};
+constexpr Stop kStops[] = {{0x69bde, -280, 2}}; // The ledge over the water
 inline bool known = false, wide = false; // The rectangles are the expected ones; now wide
 
 inline void rect(std::vector<uint8_t> &program, uint32_t a, int l, int r) {
@@ -36,6 +45,7 @@ inline void mode(std::vector<uint8_t> &program, const uint8_t *ram) {
     margin::early::set(play ? pad : 0);
     demo::choose(program, ram, play);
     shots::frame(program, play ? pad : 0);
+    foe::pad = play ? pad : 0;
     if (!known || wide == play) return;
     const int l = play ? 15 - pad : kLeft, r = play ? 305 + pad : kRight;
     for (int i = 0; i < kRects; i++) rect(program, kTable + 8 * i, l, r);
@@ -63,6 +73,7 @@ inline void frame(std::vector<uint8_t> &program, uint8_t *ram) {
     auto put = [&](int i, int l, int r) { rect(program, kTable + 8 * i, l, r); };
     const int L = 15 - pad, R = 305 + pad;
     int left = kLeft, right = kRight;
+    int stop = -512;
     bool any = false;
     for (int layer = 0; layer < 2; layer++) {
         const uint32_t obj = game.scroll[layer];
@@ -71,6 +82,8 @@ inline void frame(std::vector<uint8_t> &program, uint8_t *ram) {
         const int scroll = s16(rw(ram, obj + at.x)), start = 2 * s16(rw(ram, obj + at.column)),
                   end = start + 2 * pw(program, d + 8);
         if (end - start < 2 || end - start > 8192) continue;
+        for (const auto &s : kStops)
+            if (s.map == d && s.scroll == scroll) stop = s.left;
         uint8_t *ground = ram + obj + kGround;
         auto column = [&](int c) { return ground + (c & 63) * kColumn; };
         auto bare = [&](int c) {
@@ -103,9 +116,12 @@ inline void frame(std::vector<uint8_t> &program, uint8_t *ram) {
             if (c < first && std::memcmp(column(c), column(first), kColumn)) return false;
             if (c >= end && std::memcmp(column(c), column(end - 1), kColumn)) return false;
             for (int i = 0; i < 64; i++)
-                if (const uint16_t v = rw(column(c), 2 * i); v && !(limits.water && (v & 0xff00) == limits.water)) {
+                if (const uint16_t v = rw(column(c), 2 * i);
+                    v && !(limits.water && (v & 0xff00) == limits.water)) {
                     const int y = ((8 * (~i & 63) + rise - 128) & 511) + 128;
-                    if (y >= 264 && y < 512) return true;
+                    if (y < 264 || y >= 512) continue;
+                    if ((v & 0xfc) != kWall) return true;
+                    any = true; // (only walls: the game's own limits stay)
                 }
             return false;
         };
@@ -121,6 +137,6 @@ inline void frame(std::vector<uint8_t> &program, uint8_t *ram) {
         left = L;
         right = R;
     }
-    put(0, std::max(left, L), std::min(right, R));
+    put(0, std::max({left, L, stop}), std::min(right, R));
 }
 } // namespace margin::reach

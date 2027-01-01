@@ -30,6 +30,8 @@ inline const void *gamefill60() { return neogecomp::fill60(); }
 // Modified by deaconblue5 for GunRun, December 2026.
 // The line renderer and its timing are from vornoff's Neo Geo Launcher (MIT): see neogeo_video.h.
 #include "neogeo_video.h"
+#include "../slug_calm.h"
+#include "../../shared/slug_credit.h"
 #include "neogeo.h"
 #include <cstddef>
 
@@ -43,6 +45,10 @@ extern thread_local NeoGeo *slugRedraw;        // neogeo.cpp: Redraw
 #endif
 
 namespace {
+    // Raised with every change of the video memory: what has been found out from it still holds while this stands
+    thread_local uint64_t vramWrites = 0;
+    bool unseen = false; // The frame being run is shown to nobody (LineEnd)
+
     constexpr int kMaxSprites = 381, kMaxPerLine = 96;
     // The order pixels are added in as a sprite is zoomed wider
     constexpr uint8_t kZoomOrder[16] = {8, 4, 12, 2, 14, 6, 10, 0, 9, 3, 15, 7, 13, 1, 11, 5};
@@ -201,6 +207,7 @@ bool NeoVideo::WriteRegister(uint32_t address, uint16_t value, int pixel) {
         break;
     case 0x2:
         m_lastWrite = LogVram(s.vramAddress, pixel);
+        if (s.vram[s.vramAddress] != value) vramWrites++;
         s.vram[s.vramAddress] = value;
         s.vramAddress = static_cast<uint16_t>((s.vramAddress & 0x8000) | ((s.vramAddress + s.vramModulo) & 0x7FFF));
         break;
@@ -346,7 +353,24 @@ void NeoVideo::DrawSprites(int line) {
     }
     if (!monitor && !slugRedraw) leavers::turn(false);
     if (line == kFirstLine && fps60::on && !slugRedraw) fps60::ram(ScreenOf(*this, line).ram);
-    if (monitor) {
+    // In a frame nobody sees the drawing for the sides is left out. What they remember goes on as ever: which list of the
+    // game's is on the screen, and with things there that have left the picture (leavers.inc) all that these need
+    bool brief = monitor && unseen && line != kFirstLine && leavers::none();
+    if (brief) {
+        static thread_local uint64_t writes, total;
+        static thread_local bool needed; // Something remembers what it was drawn as
+        if (line == kFirstLine + 1 || writes != vramWrites || total != preclip::total) {
+            const auto screen = ScreenOf(*this, line);
+            needed = preclip::glance(screen.frame, screen.v, [](const preclip::Column &) { return false; });
+            // The room of Mission 3's boss is followed from line to line
+            for (int i = 0; i < margin::fill.n; i++) needed |= margin::fill.L[i].ok && margin::fill.L[i].base == ms5::Scenes::kRooms;
+            writes = vramWrites;
+            total = preclip::total;
+        }
+        brief = !needed;
+        if (brief) preclip::keeps = 0;
+    }
+    if (monitor && !brief) {
         const auto screen = ScreenOf(*this, line);
         if (line == kFirstLine && !slugRedraw) {
 #pragma clang diagnostic push
@@ -364,7 +388,7 @@ void NeoVideo::DrawSprites(int line) {
             }
         }
         leavers::keep();
-        margin::beforeSprites(screen);
+        margin::beforeSprites(screen, unseen);
         fxedge::npre = leavers::line(line, (ms3edge::width() - 320) / 2, fxedge::pre, fxedge::npre);
         if (line == kFirstLine) {
             if (margin::fill.active || !std::getenv("MS3_ROMFILL_OFF"))
@@ -377,6 +401,7 @@ void NeoVideo::DrawSprites(int line) {
     }
     auto *actors = monitor ? &ms3edge::trims::current() : nullptr;
     if (actors && line == kFirstLine) actors->start();
+    if (unseen) return;
     std::memset(buffer, 0, sizeof s.lineBuffer[0]);
     uint16_t *owners = spriteOwners.empty() ? nullptr : m_ownerBuffer[line & 1];
     if (owners) {
@@ -457,11 +482,13 @@ void NeoVideo::DrawSprites(int line) {
             actors ? actors->mark(n, x, y - kFirstLine, rows, zoomXv, zoomYv, attr >> 8, line - kFirstLine) : nullptr;
         const bool flip = attr & 1;
         int ox = x;
+        uint8_t ink60[16];
+        if (!margin::inks60(data, pixelRow, ink60)) continue;
         for (int i = 0; i < 16; i++) {
             if (!t.zoomX[zoomXv][i]) {
                 continue;
             }
-            const int c = SpritePixel(data, flip ? 15 - i : i, pixelRow);
+            const int c = ink60[flip ? 15 - i : i];
             if (c) {
                 if (piece && ox >= x && ox < x + 16) {
                     piece->shape.ink[line - y][ox - x] = c;
@@ -483,6 +510,7 @@ void NeoVideo::DrawSprites(int line) {
 }
 
 void NeoVideo::ShowLine(int line, uint32_t *out) {
+    const slugcalm::Line calm(s, m_paletteWrites, line == kFirstLine && !slugRedraw);
     const Tables &t = T();
     const uint16_t *pal = s.palette[s.paletteBank];
     uint16_t pix[kWidth];
@@ -493,19 +521,24 @@ void NeoVideo::ShowLine(int line, uint32_t *out) {
         if(row>=0 && row<224){
             auto& stream=ms3edge::streams;
             if (ms3edge::extended()) stream.map(row, pal, table);
+            if (ms3edge::extended())
+                for (const auto &[from, to, n] : {std::array{512 - ms3edge::B, 0, int(ms3edge::B)},
+                         std::array{0, int(ms3edge::B), 320 + ms3edge::B}}) {
+                    for (int i = 0; i < 3; i++) {
+                        const uint16_t *a = stream.plane[i] + from;
+                        uint32_t *b = stream.ring[i].index[row] + to;
+                        for (int k = 0; k < n; k++) b[k] = a[k] & 0xfff;
+                    }
+                    const uint16_t *a = stream.fore + from;
+                    bool *b = stream.overlay[row] + to;
+                    for (int k = 0; k < n; k++) b[k] = a[k] != 0;
+                }
             for(int sx=-ms3edge::B;sx<320+ms3edge::B;sx++){
+                if (sx == 24 && row != 223) sx = 296; // The last line: a page's colour is read in its middle
                 const int x=sx&511;
                 const int dot=14+std::clamp(sx,0,319);
                 auto rgb=[&](int idx){return table[m_paletteWrites.empty()?pal[idx]:PaletteAt(s.paletteBank,idx,dot)];};
                 ms3edge::edge.rgb[row][x]=rgb(buffer[x]?(buffer[x]&0xfff):0xfff);
-                if(ms3edge::extended()){
-                    for (int i = 0; i < 3; i++) {
-                        int p=stream.plane[i][x]&0xfff;
-                        if (i == 1) p = margin::Scene::props(stream, row, sx, p);
-                        stream.ring[i].index[row][sx + ms3edge::B] = p;
-                    }
-                    stream.overlay[row][sx+ms3edge::B]=stream.fore[x]!=0;
-                }
             }
             if (ms3edge::extended()) {
                 auto &moving = ms3edge::trims::current();
@@ -560,10 +593,19 @@ void NeoVideo::ShowLine(int line, uint32_t *out) {
             }
         }
         const uint32_t fixMask = (fixBytes ? fixBytes : 0x20000) - 1;
+        uint64_t credits = 0;
+        if (slug_no_credits) {
+            uint16_t cells[40];
+            for (int col = 0; col < 40; col++) {
+                cells[col] = VramAt(static_cast<uint16_t>(0x7000 + col * 32 + row), 9 + 8 * col);
+            }
+            credits = slug_credit_cells(cells);
+        }
         // The map entry of a column is read during the line: for its left 4 pixels at line pixel 9 + 8 col, for its
         // right 4 at 13 + 8 col
         for (int half = 0; half < kWidth / 4; half++) {
             const int col = half >> 1;
+            if (credits >> col & 1) continue; // Show credits Off
             const uint16_t e = VramAt(static_cast<uint16_t>(0x7000 + col * 32 + row), 9 + 4 * half);
             uint32_t code = e & 0xFFF;
             if (banked) {
@@ -627,11 +669,18 @@ void NeoVideo::LineEnd(int line, uint32_t *picture, bool draw) {
     if (draw && line >= kFirstLine && line < kFirstLine + kHeight) {
         ShowLine(line, &picture[(line - kFirstLine) * kWidth]);
     }
+    // A frame run for the game's memory alone (a rollback's): the chip's own drawing is seen by nobody, and the next
+    // frame shown begins its line buffers and lists anew
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+    unseen = !draw && !slugRedraw && !fps60::on &&
+        reinterpret_cast<const NeoGeo *>(reinterpret_cast<const char *>(this) - offsetof(NeoGeo, video))->noPicture;
+#pragma clang diagnostic pop
     const int next = (line + 1) % kLines, after = (line + 2) % kLines;
     if (next >= kFirstLine && next < kFirstLine + kHeight) {
         DrawSprites(next);
     }
-    if (after >= kFirstLine && after < kFirstLine + kHeight) {
+    if (!unseen && after >= kFirstLine && after < kFirstLine + kHeight) {
         FindSprites(after);
     }
 }
@@ -655,6 +704,7 @@ void NeoVideo::Serialize(Archive &ar) {
         m_writes.clear();
         m_paletteWrites.clear();
         m_lineStamp++;
+        vramWrites++;
         m_lastRegister = m_lastWrite = m_lastLine = -1;
         fps60::lost();
         // SLUG_DEMO (a loaded state may be a game where a demo was, or the other way round: the program follows at

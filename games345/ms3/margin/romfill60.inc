@@ -14,6 +14,7 @@
 #include <vector>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include "bow.h"
 #include "brainwall.h"
 #include <algorithm>
@@ -53,6 +54,7 @@ struct Layer {
     int score = 0;                    // cells of its ring found in its map this frame
     int missed = 0;                   // frames since this ring was last locked
     int age = 0;                      // frames it has been locked since
+    uint64_t stamp = 0;               // A new one with every change of the lists below: the same number, the same lists
     std::vector<uint16_t> tile, attr; // The game's own cells, kept per column once shown
     std::vector<uint8_t> seen;
     std::vector<uint16_t> ntile, nattr; // A cell the game shows that is not the map's, until it has held long enough
@@ -79,6 +81,29 @@ struct Fill {
 };
 
 inline thread_local Fill fill;
+
+// All but the pixels, which every picture makes anew before it reads them; of a layer's lists only those that differ
+inline void copy(Fill &to, const Fill &from) {
+    for (int i = 0; i < kL; i++) {
+        Layer &a = to.L[i];
+        const Layer &b = from.L[i];
+        if (!b.stamp || a.stamp != b.stamp)
+            a = b;
+        else // (what stands before the lists is plain numbers)
+            std::memcpy(static_cast<void *>(&a), &b, reinterpret_cast<const char *>(&b.tile) - reinterpret_cast<const char *>(&b));
+    }
+    to.title = from.title;
+    to.page = from.page;
+    to.select = from.select;
+    to.dunes = from.dunes;
+    to.dark[0] = from.dark[0];
+    to.dark[1] = from.dark[1];
+    to.brain = from.brain;
+    to.n = from.n;
+    to.active = from.active;
+    to.shipGone = from.shipGone;
+    std::memcpy(to.sway, from.sway, sizeof to.sway);
+}
 // The flight in Mission 5: its sky is the one map there is and goes round both ways
 inline thread_local bool flight = false;
 // The fix layer over the margins, per line and slot (0 = none): its own pixels on the picture's 8 px bands, and past
@@ -375,6 +400,11 @@ inline void prepare(const uint8_t *ram, const std::vector<uint8_t> &prog, const 
     Mate moved{};
     for (uint32_t step = 0; step < 6 + 0xFFC0 / 2 && count < kL; step++) {
         const uint32_t obj = step < 6 ? kOwn[step % 3] : (step - 6) * 2;
+        // (the same questions as below, the quickest first: nothing is done before them)
+        if (step >= 6 && obj + 0x32 < 0x10000) {
+            const uint8_t *o = ram + obj;
+            if (o[0x2E] || o[0x2F] >= 0x10 || (o[0x31] & 1) || o[0x26] > 1 || !(o[0x2F] | (o[0x30] & 0xFC))) continue;
+        }
         for (; made < count; made++) f.L[made].own = from3;
         from3 = step < 6;
         const Mate *mate = nullptr;
@@ -462,8 +492,10 @@ inline void prepare(const uint8_t *ram, const std::vector<uint8_t> &prog, const 
         // the same camera words as a living one would otherwise put its map (M1 under water: a rock of the red cave) in
         // front of the margin.
         if (!ns) continue;
+        // M5's last boss comes in from the side as a map: from his first strip on he is drawn whole, if all of them are his
+        const bool boss = !blank && base == 0x5b6f90 && w == 14 && h == 12;
         if (!mate) {
-            if (ns < (blank ? 3 : 8)) continue;
+            if (ns < (blank ? 3 : boss ? 1 : 8)) continue;
             // A backdrop exactly one screen wide (the vertical shafts and skies of M5): its twenty strips stand still
             // sideways and there is no more of it anywhere, so its own edge columns go on turned round.
             if (!blank && w == 20 && ns == 20 && base != 0x310000) {
@@ -653,7 +685,7 @@ inline void prepare(const uint8_t *ram, const std::vector<uint8_t> &prog, const 
         }
         if (mate)
             X = mate->X;
-        else if (best < (blank ? 3 : 6))
+        else if (best < (blank ? 3 : boss ? std::min(ns, 6) : 6))
             continue;
         // These descriptors begin partway through a scroll. Verify the measured
         // strip phase against the local map before using any offscreen cells.
@@ -705,10 +737,12 @@ inline void prepare(const uint8_t *ram, const std::vector<uint8_t> &prog, const 
         int nsec = sections(prog, d, sec);
         // Mission 1's sunset: past its end the game goes round its last 32 columns (150-181) for as long as the boss
         // chases
-        if (base == 0x242f00 && w == 182 && h == 18) {
+        // Mission 4's flesh tunnel does the same up to the snail
+        if ((base == 0x242f00 && w == 182 && h == 18) || (base == 0x427258 && w == 120 && h == 16)) {
+            const int end = (base == 0x242f00 ? 0 : sec[0].C) + w;
             const int right = (320 + kB - X) / 16; // The scroll column at the picture's right end
-            for (int C = 182 + 32 * std::max(0, (right - 182) / 32 - 1); C <= right && nsec < kSec; C += 32)
-                sec[nsec++] = {base + 4u * 150 * h, 32, h, C, sec[0].R, 0, 32, false};
+            for (int C = end + 32 * std::max(0, (right - end) / 32 - 1); C <= right && nsec < kSec; C += 32)
+                sec[nsec++] = {base + 4u * (w - 32) * h, 32, h, C, sec[0].R, 0, 32, false};
         }
         // The RAM word can run a frame ahead of the sprites, which reads every strip one column off: of X and its
         // neighbours a column either side, keep the one under which the strips' tiles are found in their columns.
@@ -880,6 +914,7 @@ inline void prepare(const uint8_t *ram, const std::vector<uint8_t> &prog, const 
                                  ((good >= 6 && good * 3 >= aligned) || (good >= 2 && good == aligned) ||
                                      // (two rows of footprints in the dunes)
                                      (vy >= 40 && same0 * 2 >= all0))) ||
+                        (boss && vy && same0 >= 3 && same0 == all0) ||
                         (vy >= 2 && aligned >= 18 && good == aligned) ||
                         // A shaft's two walls: few columns, few tiles found once only, and every cell the map's but
                         // a row the game is rewriting as it scrolls
@@ -938,6 +973,7 @@ inline void prepare(const uint8_t *ram, const std::vector<uint8_t> &prog, const 
                     l.held.assign(size_t(w) * kR, 0);
                     l.obs.assign(size_t(w) * kR, 0);
                     l.wrecked.assign(size_t(w), 0);
+                    l.stamp = ++stamps;
                     l.age = 0;
                 }
                 if (l.missed) l.age = 0;
@@ -999,7 +1035,9 @@ inline void prepare(const uint8_t *ram, const std::vector<uint8_t> &prog, const 
                         if (X + 16 * c < 280) continue;
                         int wall = 0, next = 0;
                         for (int r = 0; r < h; r++) {
-                            wall += pw(prog, base + 4u * (uint32_t(c - 1) * h + r)) != 0;
+                            // (as the game has left it: one blown up is none any more)
+                            const size_t at = size_t(c - 1) * kR + r;
+                            wall += (l.seen[at] ? l.tile[at] : pw(prog, base + 4u * (uint32_t(c - 1) * h + r))) != 0;
                             next += pw(prog, base + 4u * (uint32_t(c) * h + r)) != 0;
                         }
                         if (wall == h && 2 * next <= h) {
@@ -1043,30 +1081,35 @@ inline void prepare(const uint8_t *ram, const std::vector<uint8_t> &prog, const 
                 // keep what the game shows now, per cell: strips wholly in the 304 the game shows. Others are ring
                 // slots the game may already have refilled with another column (x is taken mod 512) or not yet
                 // rewritten.
+                bool wrote = false;
+                const auto put = [&](auto &to, auto now) {
+                    if (to != now) to = now, wrote = true;
+                };
                 auto see = [&](int c, int r, uint16_t tv, uint16_t av) {
                     const size_t at = size_t(c) * kR + r;
                     const uint32_t p = base + 4u * (uint32_t(c) * h + r);
                     if (tv == pw(prog, p) && (av == pw(prog, p + 2) || !tv)) {
-                        l.seen[at] = 0;
-                        l.held[at] = 0;
-                        l.obs[at] = 1;
+                        put(l.seen[at], uint8_t(0));
+                        put(l.held[at], uint8_t(0));
+                        put(l.obs[at], uint8_t(1));
                         return;
                     }
                     // The game's own change to its map (damage) holds. A ring still being filled (behind a fade, on a
                     // new play) shows passing columns for a few frames, so until it has settled a cell must hold for
                     // half a second; after that a few frames tell a change from a flicker.
                     if (l.ntile[at] == tv && l.nattr[at] == av) {
-                        if (l.held[at] < 255) l.held[at]++;
+                        if (l.held[at] < 255) l.held[at]++, wrote = true;
                     } else {
                         l.ntile[at] = tv;
                         l.nattr[at] = av;
                         l.held[at] = 1;
+                        wrote = true;
                     }
                     if (l.held[at] >= (l.age <= 60 ? 30 : tv ? 4 : 1)) {
-                        l.tile[at] = tv;
-                        l.attr[at] = av;
-                        l.seen[at] = 1;
-                        l.obs[at] = 1;
+                        put(l.tile[at], tv);
+                        put(l.attr[at], av);
+                        put(l.seen[at], uint8_t(1));
+                        put(l.obs[at], uint8_t(1));
                     }
                 };
                 auto onscreen = [&](int line) { return line >= kFirst && line < kFirst + 224; };
@@ -1107,8 +1150,9 @@ inline void prepare(const uint8_t *ram, const std::vector<uint8_t> &prog, const 
                         drawn++;
                         cleared += l.seen[at] && !l.tile[at];
                     }
-                    l.wrecked[c] = drawn >= 3 && cleared * 3 >= drawn * 2;
+                    put(l.wrecked[c], uint8_t(drawn >= 3 && cleared * 3 >= drawn * 2));
                 }
+                if (wrote) l.stamp = ++stamps;
             }
         for (int i = start; i < count; i++) f.L[i].score = most;
     }
@@ -1484,8 +1528,12 @@ inline bool cell(
     }
     // A scroll that begins inside the wide picture (the camera at its very start): its first columns, turned round
     if (layer.head && u < 16 * layer.lead && u >= 16 * layer.lead - 48 && layer.w >= 3) {
-        const int k = 32 * layer.lead - 1 - u, r = detail::rowat(line, layer.oy, layer.h);
+        int k = 32 * layer.lead - 1 - u;
+        const int r = detail::rowat(line, layer.oy, layer.h);
         if (r < 0 || r >= layer.h) return false;
+        // Mission 1's undersea shaft: its front rock is two columns wide, the second with a ragged edge. From there on the
+        // same rock again instead of the empty third, or an eel behind it shows once more at the wide picture's edge
+        if (layer.base == 0x310000 && k >= 28) k -= 16;
         const size_t at = size_t(k >> 4) * kR + r;
         const uint32_t p = layer.base + 4u * (uint32_t(k >> 4) * layer.h + r);
         t = layer.seen[at] ? layer.tile[at] : detail::pw(prog, p);
@@ -1532,7 +1580,8 @@ inline bool cell(
     px = u & 15;
     py = vv & 15;
     if (tail) {
-        const int k = 2 * layer.w - 1 - c;
+        int k = 2 * layer.w - 1 - c;
+        if (layer.base == 0x310000 && u - 16 * layer.w >= 28) k++; // (the shaft's rock again)
         const size_t at = size_t(k) * kR + r;
         const uint32_t p = layer.base + 4u * (uint32_t(k) * layer.h + r);
         t = layer.seen[at] ? layer.tile[at] : detail::pw(prog, p);
@@ -1655,6 +1704,17 @@ inline bool cell(
     t = detail::pw(prog, p);
     a = detail::pw(prog, p + 2);
     return true;
+}
+
+// Mission 2's way down into the cave: older pieces of the near ring showed through the gaps of its map. There the map
+// alone says what is there, empty cells included: from, to on screen
+inline std::pair<int, int> bare() {
+    for (int i = 0; i < fill.n && fill.active; i++) {
+        const auto &l = fill.L[i];
+        if (l.ok && l.first == 33 && l.base == 0x352800)
+            return {l.X + (l.terrain ? 0 : 16 * l.lo), l.X + 16 * (l.terrain ? l.w : l.hi)};
+    }
+    return {0, 0};
 }
 
 // bow.h and brainwall.h are made from the ROM once, before the first line that could need them

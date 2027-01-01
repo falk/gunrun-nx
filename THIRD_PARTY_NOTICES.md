@@ -48,6 +48,8 @@ What comes from [MAME](https://github.com/mamedev/mame) (each file `license:BSD-
   from the player's set), prot_kof98.cpp and prot_mslugx.cpp (how Metal Slug X's protection chip answers: its
   behaviour only, written anew; the table it reads is in the player's own program); copyright-holders S. Smith, David Haywood, Fabio Priuli, Razoola, Mr.K (and
   iq_132, as the Neo Geo Launcher credits).
+- `tools/neo/neo.cpp`: the same algorithms for Metal Slug 3 and 4, the other way round (prot_cmc.cpp, prot_sma.cpp,
+  prot_pcm2.cpp); the same copyright-holders.
 - `machine/neogeo.cpp` and `machine/neogeo.h`: the memory map, the latches and the watchdog after src/mame/snk/neogeo.cpp
   (copyright-holders Bryan McPhail, Ernesto Corvi, Andrew Prime, Zsolt Vasvari); the colour (the resistor network in
   `machine/neogeo_video.cpp`) with its values from the same file.
@@ -120,6 +122,8 @@ The Graphics page's Shader (port/shading.*, adapted from cps2recomp's) draws the
 copyright (c) chyyran and its contributors. Its C header, `third_party/librashader.h`, is in this repository (MIT).
 `librashader.dylib` in the macOS app is built from its source (`tools/librashader.sh`) with the Rust crates its
 `Cargo.lock` names; its licences are in the app's `Resources/licenses`.
+`liblibrashader.so` in the Android app is built from its source too. Its license is `licenses/librashader-MPL-2.0.txt`, and
+the app shows it under System, Licenses.
 
 The presets are RetroArch's [slang-shaders](https://github.com/libretro/slang-shaders) (commit `2b0530b`), with the
 files they use, in the app's `Resources/shaders` (`tools/shaders.py`). Each file's licence is its own, stated at its
@@ -185,6 +189,8 @@ settings, the launcher), kept by tools/sync-common.sh. Its own notices apply and
   (checked against their SHA-256: `recomp-common/switchres.cmake`), compiled into the program for the Arcade monitor
   page's modes made at the board's exact rate (`recomp-common/arcade_screen.h`). Its sources state their licence
   (it ships no licence file); the Windows download's programs are under the GPL-3.0 in its `LICENSE.txt`.
+  Its Windows and Linux sources are also in GunRun's own `slug-crt`, the program behind CRT output. They are in
+  `lib/switchres` of GunRun's source.
 
 ## The base of Metal Slug 1, 2, 2 Turbo and X: neogeorecomp (MIT)
 

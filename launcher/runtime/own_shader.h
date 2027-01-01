@@ -15,14 +15,15 @@ namespace neogecomp {
 // In the order of the menu's choices (runtime/features.cpp), and of kShaderPresets after Off (port/main.cpp)
 constexpr const char *kShaderIds[] = {"off",          "crt",           "crt-lottes",       "crt-royale",    "crt-guest",
                                       "crt-light",    "crt-newpixie",  "scanlines-light",  "scanlines-strong",
-                                      "scanlines-ossc", "scanlines-dark", "sharp-bilinear", "bilinear",      "xbrz",
-                                      "scalefx",      "your-own"};
+                                      "scanlines-ossc", "scanlines-dark", "sharp-bilinear", "bilinear",      "bicubic",
+                                      "xbrz",         "scalefx",      "your-own"};
 constexpr size_t kShaderCount = sizeof kShaderIds / sizeof kShaderIds[0];
 // What shader = N meant before the names
 constexpr const char *kShaderNumbered[] = {"off",          "crt",            "crt-lottes",       "crt-royale",
                                            "crt-guest",    "crt-light",      "scanlines-light",  "scanlines-strong",
                                            "scanlines-ossc", "scanlines-dark", "xbrz",           "scalefx",
-                                           "your-own",     "crt-newpixie",   "sharp-bilinear",   "bilinear"};
+                                           "your-own",     "crt-newpixie",   "sharp-bilinear",   "bilinear",
+                                           "bicubic"};
 
 constexpr int kYourOwnShader = static_cast<int>(kShaderCount) - 1;
 static_assert(kShaderIds[kYourOwnShader][0] == 'y', "Your own is the last choice");

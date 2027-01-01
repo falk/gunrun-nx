@@ -1,5 +1,6 @@
 #include <rex/ui/d3d12/d3d12_shade.h>
 #include <rex/ui/shades.h>
+#include <rex/ui/slug_shade_library.h>
 
 #include <windows.h>
 #include <wrl/client.h>
@@ -103,6 +104,7 @@ struct Library {
   PFN_libra_error_free_string error_free_string = nullptr;
   PFN_libra_error_free error_free = nullptr;
 };
+std::string g_no_library = "librashader.dll is another version. Unpack GunRun again.";
 const Library* Open() {
   static const Library* const library = []() -> const Library* {
     static Library l;
@@ -110,7 +112,8 @@ const Library* Open() {
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
     HMODULE dll = LoadLibraryW((std::filesystem::path(exe).parent_path() / L"librashader.dll").c_str());
     if (!dll) {
-      REXLOG_ERROR("shader: no librashader.dll beside the game");
+      g_no_library = slug::WhyNoShaderLibrary((std::filesystem::path(exe).parent_path() / L"").wstring());
+      REXLOG_ERROR("shader: {}", g_no_library);
       return nullptr;
     }
     bool all = true;
@@ -151,7 +154,7 @@ std::string Message(const Library& l, libra_error_t error) {  // "" = no error; 
 namespace rex::ui {
 bool ShadesAvailable(std::string& why) {
   if (d3d12::Open()) return true;
-  why = "librashader.dll is missing beside the game";
+  why = d3d12::g_no_library;
   return false;
 }
 }  // namespace rex::ui
@@ -165,6 +168,15 @@ float4 ps(float4 p : SV_Position) : SV_Target {
   uint w, h;
   t.GetDimensions(w, h);  // 1280 wide: they begin at column 1; its middle 1152 (16:10): at column 0
   return float4(t.Load(int3(int2(p.xy) * 3 + int2(w % 3 ? 2 : 1, 1), 0)).rgb, 1);
+}
+)";
+// The menus are drawn in finer lines than the scene: 360 of them, each out of two
+constexpr char kMenu[] = R"(
+Texture2D<float4> t : register(t0);
+float4 vs(uint i : SV_VertexID) : SV_Position { return float4(i == 1 ? 3 : -1, i == 2 ? -3 : 1, 0, 1); }
+float4 ps(float4 p : SV_Position) : SV_Target {
+  int3 q = int3(int2(p.xy) * 2, 0);
+  return float4((t.Load(q).rgb + t.Load(q + int3(1, 0, 0)).rgb + t.Load(q + int3(0, 1, 0)).rgb + t.Load(q + int3(1, 1, 0)).rgb) / 4, 1);
 }
 )";
 // The layer over the window
@@ -203,7 +215,7 @@ struct D3D12Shade::Impl {
   ComPtr<ID3D12GraphicsCommandList> first;
   uint64_t guest_frames = 0;
   ComPtr<ID3D12RootSignature> root;
-  ComPtr<ID3D12PipelineState> pipeline;
+  ComPtr<ID3D12PipelineState> pipeline, menu;  // the scene; the menus
   ComPtr<ID3D12DescriptorHeap> views, targets;
   uint32_t view_next = 0;
   ComPtr<ID3D12Resource> small, large, readback;
@@ -229,7 +241,7 @@ struct D3D12Shade::Impl {
   void Load(ID3D12Device* device, ID3D12CommandQueue* queue, Link& link) {
     const Library* l = Open();
     if (!l) {
-      link.problem = "librashader.dll is missing or another version";
+      link.problem = g_no_library;
       return;
     }
     libra_shader_preset_t preset = nullptr;
@@ -362,6 +374,10 @@ struct D3D12Shade::Impl {
     p.RTVFormats[0] = kSmall;
     p.SampleDesc.Count = 1;
     if (FAILED(device->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&pipeline)))) return false;
+    ps.Reset();
+    if (FAILED(compile(kMenu, sizeof kMenu - 1, nullptr, nullptr, nullptr, "ps", "ps_5_0", 0, 0, &ps, &text))) return false;
+    p.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+    if (FAILED(device->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&menu)))) return false;
     vs.Reset();
     ps.Reset();
     if (FAILED(compile(kLayer, sizeof kLayer - 1, nullptr, nullptr, nullptr, "vs", "vs_5_0", 0, 0, &vs, &text)) ||
@@ -421,12 +437,11 @@ bool D3D12Shade::Draw(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Gra
   Impl& s = *impl_;
   std::erase_if(s.old, [&](const auto& o) { return completed >= o.first; });
   s.Follow(device, queue);
-  // Only while the game's scene is shown: the menus are drawn in fine lines the scene's pixels cannot hold.
-  if (!s.Any() || !rex::options::scene || x < 0 || y < 0 || !width || !height) return false;
+  if (!s.Any() || x < 0 || y < 0 || !width || !height) return false;
   const D3D12_RESOURCE_DESC g = guest->GetDesc(), b = back->GetDesc();
   if (g.Height != 720 || uint64_t(x) + width > b.Width || uint64_t(y) + height > b.Height) return false;
   const Library* l = Open();
-  const uint32_t w = uint32_t(g.Width / 3), h = g.Height / 3;
+  const uint32_t part = rex::options::scene ? 3 : 2, w = uint32_t(g.Width / part), h = g.Height / part;
   if (s.small_w != w || s.small_h != h) {
     if (!s.Texture(device, s.small, 0, kSmall, w, h, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, submission)) return false;
     const D3D11_RESOURCE_FLAGS flags{D3D11_BIND_SHADER_RESOURCE};
@@ -470,7 +485,7 @@ bool D3D12Shade::Draw(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Gra
   s.first->RSSetViewports(1, &viewport);
   s.first->RSSetScissorRects(1, &scissor);
   s.first->SetGraphicsRootSignature(s.root.Get());
-  s.first->SetPipelineState(s.pipeline.Get());
+  s.first->SetPipelineState((rex::options::scene ? s.pipeline : s.menu).Get());
   ID3D12DescriptorHeap* heaps[] = {s.views.Get()};
   s.first->SetDescriptorHeaps(1, heaps);
   s.first->SetGraphicsRootDescriptorTable(0, gpu);

@@ -258,7 +258,7 @@ struct Hw {
     void CheckFrame(uint64_t) {}
     void SetOverlay(const Hud &hud) {
         if (useGpu) {
-            gpu.SetOverlay(hud.Any() ? hud.pixels.data() : nullptr, hud.width, hud.height);
+            gpu.SetOverlay(hud.Any() ? hud.pixels.data() : nullptr, hud.width, hud.height, hud.changedFrom, hud.changedTo);
         }
     }
     // Run-ahead: the board kept, frames run on for their picture only (drawn by the GPU as each is made), and the board

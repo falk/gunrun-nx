@@ -5,7 +5,7 @@
 // Big Picture: a collection's games full screen, for a TV or a cabinet, worked with a stick and buttons alone. One row
 // of games; left and right choose a game, up and down (or the second button) its version, the first button, Start,
 // Enter or a click plays it. Esc in a game started from here quits it back to here (RECOMP_ESC_QUITS: menu_sdl.h); Esc
-// here goes to the launcher's pages. The mouse pointer is hidden.
+// here asks: quit, or the launcher's pages. The mouse pointer is hidden.
 //
 // On a screen wider than tall: the game's picture at the right at its own shape, its title, name and versions at the
 // left, the row along the bottom. Taller than wide (a cabinet's monitor on its side): the picture across the top, the
@@ -303,7 +303,7 @@ bool App::big_picture_event(const SDL_Event& event) {
     if (!big_picture_.on) {
         return false;
     }
-    if (menu_open_ || menu_wanted_) {
+    if (menu_open_ || menu_wanted_ || big_picture_.leave_wanted || big_picture_.leave_open || update_shown()) {
         return false;  // The game's menu has the keys and the gamepad
     }
     const bool menu_key = event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
@@ -323,7 +323,7 @@ bool App::big_picture_event(const SDL_Event& event) {
         const SDL_Scancode key = event.key.scancode;
         if (key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_AC_BACK) {
             if (!event.key.repeat) {
-                close_big_picture();
+                big_picture_.leave_wanted = true;
             }
             return true;
         }
@@ -351,7 +351,7 @@ bool App::big_picture_event(const SDL_Event& event) {
             case SDL_GAMEPAD_BUTTON_DPAD_UP:
             case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return true;
             case SDL_GAMEPAD_BUTTON_BACK:
-            case SDL_GAMEPAD_BUTTON_GUIDE: close_big_picture(); return true;
+            case SDL_GAMEPAD_BUTTON_GUIDE: big_picture_.leave_wanted = true; return true;
             case SDL_GAMEPAD_BUTTON_SOUTH:
             case SDL_GAMEPAD_BUTTON_START: action = kBigPlay; break;
             case SDL_GAMEPAD_BUTTON_EAST: action = kBigVersion; break;
@@ -385,7 +385,7 @@ bool App::big_picture_event(const SDL_Event& event) {
 
 // The gamepads' directions, held: one step, then more while held (the keyboard's come as its own repeats)
 void App::big_picture_pads() {
-    if (menu_open_ || menu_wanted_) {
+    if (menu_open_ || menu_wanted_ || big_picture_.leave_wanted || big_picture_.leave_open || update_shown()) {
         return;
     }
     unsigned held = 0;
@@ -630,6 +630,60 @@ void App::big_picture_live(size_t which) {
     }
 }
 
+// Leaving Big Picture (Esc; a gamepad's View button): quit, or go to the launcher's pages
+void App::big_picture_leave() {
+    const ui::Palette& p = ui::palette();
+    if (big_picture_.leave_wanted) {
+        ImGui::OpenPopup("##bp-leave");
+    }
+    const ImGuiViewport* view = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(view->Pos + view->Size * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(22), px(20)));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, px(4));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, std::max(1.0f, px(2)));
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, p.sidebar);
+    ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(206, 60, 22, 255));
+    big_picture_.leave_open = ImGui::BeginPopup("##bp-leave", ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove);
+    if (big_picture_.leave_open) {
+        const float wide = 280.0f;
+        ui::show_focus();
+        const bool quit = ui::button("Exit GunRun", ui::Kind::Primary, wide, true);
+        if (ImGui::IsWindowAppearing()) {
+            ui::focus_item();
+        }
+        ui::gap(8);
+        const bool pages = ui::button("Open the launcher", ui::Kind::Secondary, wide, true);
+        bool update = false;
+#ifdef LAUNCHER_UPDATE_REPO
+        if (recomp::HostFolder().empty()) {
+            ui::gap(8);
+            update = ui::button(update_news() ? "Update available" : "Check for updates", ui::Kind::Secondary, wide, true);
+        }
+#endif
+        ui::gap(8);
+        const bool stay = ui::button("Cancel", ui::Kind::Secondary, wide, true);
+        if (quit || pages || stay || update) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+        if (quit) {
+            close_launcher();
+        } else if (pages) {
+            big_picture_.leave_open = false;
+            close_big_picture();
+        }
+#ifdef LAUNCHER_UPDATE_REPO
+        if (update) {
+            show_update();
+        }
+#endif
+        ui::request_frames(2);
+    }
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(3);
+    big_picture_.leave_wanted = false;
+}
+
 void App::big_picture_frame() {
     big_picture_pads();
     const ui::Palette& p = ui::palette();
@@ -656,7 +710,13 @@ void App::big_picture_frame() {
     if (games.empty()) {
         const std::string none = Tr("No games are set up yet. Press Esc to choose their files in the launcher.");
         const ImVec2 size = text_extent(none, Font::Semibold, unit * 0.03f, W * 0.8f);
-        wrapped_at(origin + ImVec2((W - size.x) / 2, (H - size.y) / 2), none, Font::Semibold, unit * 0.03f, kInk, W * 0.8f);
+        const std::string words = rom_words(true);  // (why, if ROMs were found that can't be used)
+        const ImVec2 more = words.empty() ? ImVec2(0, 0) : text_extent(words, Font::Regular, unit * 0.024f, W * 0.8f);
+        const float gap = words.empty() ? 0.0f : unit * 0.04f, top = (H - size.y - gap - more.y) / 2;
+        wrapped_at(origin + ImVec2((W - size.x) / 2, top), none, Font::Semibold, unit * 0.03f, kInk, W * 0.8f);
+        if (!words.empty()) {
+            wrapped_at(origin + ImVec2((W - more.x) / 2, top + size.y + gap), words, Font::Regular, unit * 0.024f, kSoft, W * 0.8f);
+        }
         ImGui::End();
         return;
     }
@@ -749,6 +809,8 @@ void App::big_picture_frame() {
         versions.push_back(version == game.base ? big_picture_base_label(game) : short_name(version));
     }
     const size_t chosen = static_cast<size_t>(std::find(game.versions.begin(), game.versions.end(), which) - game.versions.begin());
+    // (what the game is, only where it ends above the row of games)
+    const float row_top = origin.y + H - unit * 0.095f - H * (tall ? 0.13f : 0.156f) - unit * 0.02f;
     if (!tall) {
         const float column = W * 0.4f - margin;
         float y = origin.y + H * 0.07f;
@@ -770,6 +832,14 @@ void App::big_picture_frame() {
         if (!about.empty()) {
             text_at(ImVec2(origin.x + margin, y), about, Font::Regular, unit * 0.022f, kSoft);
             y += unit * 0.045f;
+        }
+        if (!one.blurb.empty()) {
+            const std::string blurb = Tr(one.blurb.c_str());
+            const float high = text_extent(blurb, Font::Regular, unit * 0.026f, column).y;
+            if (y + high < row_top) {
+                wrapped_at(ImVec2(origin.x + margin, y), blurb, Font::Regular, unit * 0.026f, kInk, column);
+                y += high + unit * 0.03f;
+            }
         }
         if (versions.size() > 1) {
             y += unit * 0.01f;
@@ -802,6 +872,14 @@ void App::big_picture_frame() {
         if (!about.empty()) {
             text_at(ImVec2(origin.x + margin, y), about, Font::Regular, unit * 0.028f, kSoft);
             y += unit * 0.05f;
+        }
+        if (!one.blurb.empty()) {
+            const std::string blurb = Tr(one.blurb.c_str());
+            const float high = text_extent(blurb, Font::Regular, unit * 0.03f, W - 2 * margin).y;
+            if (y + high < row_top) {
+                wrapped_at(ImVec2(origin.x + margin, y), blurb, Font::Regular, unit * 0.03f, kInk, W - 2 * margin);
+                y += high + unit * 0.025f;
+            }
         }
         if (versions.size() > 1) {
             // (pills in a line, as many as fit, the chosen one among them)
@@ -942,10 +1020,24 @@ void App::big_picture_frame() {
         }
         hint("A", "Play", true);
         hint("Y", "Shortcuts", false);
-        hint("Esc", "Launcher", false);
+        hint(SDL_HasGamepad() ? "View" : "Esc", update_news() ? "Exit / Update available" : "Exit", false);
+        int unplayable = 0;
+        if (rom_words(true, &unplayable); unplayable > 0) {
+            // (ROMs were found that can't be used: the launcher says why)
+            const std::string more = unplayable == 1 ? std::string(Tr("1 game can't be played yet. See Global settings."))
+                                                     : recomp::i18n::TrFormat("{} games can't be played yet. See Global settings.", {std::to_string(unplayable)});
+            const float x = origin.x + W - (left - origin.x) - text_extent(more, Font::Regular, size).x;
+            if (x > hx) {
+                text_at(ImVec2(x, hy), more, Font::Regular, size, kSoft);
+            }
+        }
     }
     slug_menu();
-    if (menu_open_) {
+    big_picture_leave();
+#ifdef LAUNCHER_UPDATE_REPO
+    update_window();
+#endif
+    if (menu_open_ || big_picture_.leave_open || update_shown()) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Arrow);
     }
     ImGui::End();

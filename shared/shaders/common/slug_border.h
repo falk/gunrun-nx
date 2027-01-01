@@ -96,7 +96,9 @@ public:
     }
 
     std::string Description() {
-        std::string say = "A picture around the game, where the screen would be black. Put your own in " +
+        std::string say = getenv("SLUG_PHONE") // (its folder is the app's own)
+            ? "A picture around the game, where the screen would be black. RetroArch's bezel overlays work too."
+            : "A picture around the game, where the screen would be black. Put your own in " +
             recomp::shaders::Utf8(std::filesystem::path(folder_).make_preferred()) +
             " (png or jpg). RetroArch's bezel overlays work too.";
         if (!name_.empty() && !Load()) {

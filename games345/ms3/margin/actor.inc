@@ -3,9 +3,13 @@
 // strictly separate from the scrolling planes. Never make an actor without
 // a matching live strip in this frame.
 #include <atomic>
-#include <memory>
+#include <cstring>
 #include <memory>
 #include <cstdio>
+
+namespace ms3rom {
+inline std::atomic<uint64_t> stamps{0}; // Never given twice, never put back
+}
 
 namespace ms3edge {
 namespace trims {
@@ -36,6 +40,7 @@ static_assert(std::atomic<int>::is_always_lock_free);
 
 struct Store {
     Sample slots[cap];
+    uint64_t stamp = 0; // romfill60.inc: the same number, the same samples
 
     const Sample *lookup(const Shape &s) const {
         for (auto &p : slots) {
@@ -52,6 +57,7 @@ struct Store {
             if (!seen) {
                 p.run = entry;
                 p.repeats.store(1, std::memory_order_release);
+                stamp = ++ms3rom::stamps;
                 return;
             }
             if (std::memcmp(&p.run.witness, &entry.witness, sizeof(Shape))) continue;
@@ -59,9 +65,9 @@ struct Store {
             // A single conflict, including observing the same strip as a
             // natural end of a pose, permanently disqualifies this entry.
             if (std::memcmp(&p.run, &entry, sizeof(Entry)))
-                p.repeats.store(-1, std::memory_order_release);
+                p.repeats.store(-1, std::memory_order_release), stamp = ++ms3rom::stamps;
             else if (seen < 10)
-                p.repeats.store(seen + 1, std::memory_order_release);
+                p.repeats.store(seen + 1, std::memory_order_release), stamp = ++ms3rom::stamps;
             return;
         }
     }

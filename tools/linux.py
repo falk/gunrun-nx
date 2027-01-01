@@ -1,20 +1,31 @@
-"""linux.py: what slugbuild.py needs to build for Linux x86-64 with the same clang (SLUG_TARGET=linux). Only the headers and libraries of Steam Runtime 3 "sniper" are needed: SLUG_SYSROOT, else ../linux-sdk/sniper.
+"""linux.py: what slugbuild.py needs to build for Linux with the same clang (SLUG_TARGET=linux). SLUG_ARCH: x86_64 (without it) or arm64.
+Only the headers and libraries of Steam Runtime 3 "sniper" are needed: SLUG_SYSROOT, else ../linux-sdk/sniper (arm64: sniper-arm64).
 The C++ library is gcc 14's, linked in; the system's libgcc_s and libc are used (nothing newer than glibc 2.31).
 The section steps (what tools/sections.py does to Windows objects): the sections with a game's variables get a name of their own, and the linker puts each such name in one stretch, in the order of the link:
 the objects with the marks (shared/slug_keep_lo.c ..., slug_tls_lo.c ...) stand before and behind the others there."""
 import os,re,shutil,struct
 from pathlib import Path
-ROOT=Path(os.environ.get('SLUG_SYSROOT','../linux-sdk/sniper')).resolve();FOLDERS=[ROOT]
-G14=ROOT/'usr/lib/gcc-14/lib/gcc/x86_64-linux-gnu/14';LIBS=ROOT/'usr/lib/x86_64-linux-gnu';CLASSIC=LIBS/'sdl2-classic/libSDL2-2.0.so.0'
-TARGET=['--target=x86_64-linux-gnu',f'--sysroot={ROOT.as_posix()}',f'--gcc-install-dir={G14.as_posix()}']
+ARCH=os.environ.get('SLUG_ARCH','x86_64');assert ARCH in('x86_64','arm64'),ARCH
+ARM=ARCH=='arm64';SYS='aarch64-linux-gnu' if ARM else 'x86_64-linux-gnu';NAME='linux-arm64' if ARM else 'linux' # (NAME: the folder for objects and programs)
+ROOT=Path(os.environ.get('SLUG_SYSROOT','../linux-sdk/sniper'+('-arm64' if ARM else ''))).resolve();FOLDERS=[ROOT]
+G14=ROOT/f'usr/lib/gcc-14/lib/gcc/{SYS}/14';LIBS=ROOT/f'usr/lib/{SYS}'
+# SDL 2, which 1, 2 and X use. Valve's ARM package has no classic one, only the one that works through SDL 3: SLUG_LINUX_SDL2 is a folder with
+# SDL 2 built from its own source (include/SDL2 and lib/libSDL2-2.0.so.0)
+OWN2=Path(os.environ['SLUG_LINUX_SDL2']).resolve() if os.environ.get('SLUG_LINUX_SDL2') else None
+if OWN2:FOLDERS.append(OWN2)
+CLASSIC=OWN2/'lib/libSDL2-2.0.so.0' if OWN2 else LIBS/('libSDL2-2.0.so.0' if ARM else 'sdl2-classic/libSDL2-2.0.so.0')
+TARGET=[f'--target={SYS}',f'--sysroot={ROOT.as_posix()}',f'--gcc-install-dir={G14.as_posix()}']
 COMPILE=[*TARGET,'-fdata-sections']      # (each variable a section of its own: SIDES chooses by name)
+# ARM: no a*b+c in one step and no merged globals, as in tools/mac.py; and a plain char has a sign, as on every other system here (Linux on ARM is the exception)
+if ARM:COMPILE+=['-ffp-contract=off','-mno-global-merge','-fsigned-char']
 class Sdk: # (looks like slug-private/sdk/SDLx: a folder with include/ in it)
     def __init__(self,sub):self.sub=sub
-    def __truediv__(self,x):return ROOT/'usr/include'/(self.sub if x=='include' else {'include/SDL2':'SDL2'}[x])
+    def __truediv__(self,x):return OWN2/'include/SDL2' if OWN2 and x=='include/SDL2' else ROOT/'usr/include'/(self.sub if x=='include' else {'include/SDL2':'SDL2'}[x])
 SDL2,SDL3=Sdk('.'),Sdk('.')
+# (65536: on ARM a page of memory has 4, 16 or 64 KB, whatever the system chose; a program made for less does not start)
 def link(obj): # libgcc_s and libgcc_eh are missing in gcc 14's folder, and gcc 10's whole folder would give gcc 10's C++ library
-    d=Path(obj)/'gcc';d.mkdir(exist_ok=True);shutil.copy(ROOT/'lib/x86_64-linux-gnu/libgcc_s.so.1',d/'libgcc_s.so')
-    return [*TARGET,'-fuse-ld=lld','-L'+d.as_posix(),'-static-libstdc++','-Wl,-rpath,$ORIGIN','-Wl,--as-needed','-Wl,-z,relro','-Wl,--build-id=none','-Wl,-s' if os.environ.get('SLUG_STRIP') else '-Wl,--strip-debug']
+    d=Path(obj)/'gcc';d.mkdir(exist_ok=True);shutil.copy(ROOT/f'lib/{SYS}/libgcc_s.so.1',d/'libgcc_s.so')
+    return [*TARGET,'-fuse-ld=lld','-L'+d.as_posix(),'-static-libstdc++','-Wl,-rpath,$ORIGIN','-Wl,--as-needed','-Wl,-z,relro',*(['-Wl,-z,max-page-size=65536'] if ARM else []),'-Wl,--build-id=none','-Wl,-s' if os.environ.get('SLUG_STRIP') else '-Wl,--strip-debug']
 # ELF objects: section headers renamed in place, the new names in a new table of names at the end of the file.
 KEEP_DATA,KEEP_BSS,KEEP_TLS,OWN='slugkeep','slugkeepb','slugtls','slugv6' # (slugtls: named in the source, games345/slug_one_copy.h)
 def groups(b): # what a section belongs to if it is an inline variable's: ' ' and its name

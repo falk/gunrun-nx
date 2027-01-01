@@ -173,6 +173,9 @@ public:
 	// compute sum of channel outputs
 	void output(output_data &output);
 
+	// GunRun: each channel's level, in 1/256 (null: as they are)
+	void set_levels(const int32_t *levels) { m_levels = levels; }
+
 	// read/write to the SSG registers
 	uint8_t read(uint32_t regnum);
 	void write(uint32_t regnum, uint8_t data);
@@ -200,6 +203,7 @@ private:
 	uint32_t m_noise_state;                 // current noise state
 	ssg_registers m_regs;                   // registers
 	ssg_override *m_override;               // override interface
+	const int32_t *m_levels = nullptr;      // set_levels
 };
 
 }

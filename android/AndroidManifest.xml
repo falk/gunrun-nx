@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GunRun for Android: Metal Slug 1 to 6, X and XX (tools/android_apk.py). The ROM sets are the player's own: the
+     first screen copies them into the app's own storage. Its version is launcher/VERSION (tools/android_apk.py). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="local.gunrun.mslug">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35" />
+    <uses-feature android:glEsVersion="0x00020000" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <application
+        android:label="GunRun"
+        android:icon="@mipmap/icon"
+        android:allowBackup="false"
+        android:hardwareAccelerated="true"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        <activity android:name="local.gunrun.LauncherActivity"
+            android:exported="true"
+            android:screenOrientation="fullUser"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name="local.gunrun.PlayActivity"
+            android:exported="false"
+            android:screenOrientation="fullUser"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden" />
+        <activity android:name="local.gunrun.SettingsActivity"
+            android:exported="false"
+            android:screenOrientation="fullUser"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden" />
+        <activity android:name="local.gunrun.SavesActivity"
+            android:exported="false"
+            android:screenOrientation="fullUser"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden" />
+        <activity android:name="local.gunrun.GameActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:process=":game"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize
+|keyboard|keyboardHidden|navigation|colorMode"
+            android:preferMinimalPostProcessing="true" />
+        <activity android:name="local.gunrun.Game3Activity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:process=":game3"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize
+|keyboard|keyboardHidden|navigation|colorMode"
+            android:preferMinimalPostProcessing="true" />
+        <activity android:name="local.gunrun.Game6Activity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:process=":game6"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize
+|keyboard|keyboardHidden|navigation|colorMode"
+            android:preferMinimalPostProcessing="true" />
+        <activity android:name="local.gunrun.GameXXActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:process=":gamexx"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize
+|keyboard|keyboardHidden|navigation"
+            android:preferMinimalPostProcessing="true" />
+    </application>
+</manifest>

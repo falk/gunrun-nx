@@ -22,6 +22,8 @@
 #include <stdio.h>
 #define X60
 #include "../60/pre60.inc"
+#include "../../shared/slug_flash.h"
+#include "../../shared/slug_credit.h"
 
 static uint16_t s_palram[2][0x1000];
 static uint32_t s_pens[2][0x1000];
@@ -85,6 +87,27 @@ void pal_write(uint32_t addr, uint16_t v) {
 
 void pal_select_bank(int bank) { s_pal_bank = bank & 1; }
 
+/* Screen flashes Off: before a picture's first line the colours it is drawn with (slug_flash.h) */
+extern int qol_calm(void); /* slug_qol12.cpp's */
+extern int qol_no_credits(void);
+static slug_flash s_flash;
+static int s_flash_bank = -1; /* This bank's s_pens are not the game's own now */
+
+static void flash_pens(void) {
+    if (s_flash_bank >= 0) {
+        for (int i = 0; i < 0x1000; i++) s_pens[s_flash_bank][i] = color_to_argb(s_palram[s_flash_bank][i]);
+        s_flash_bank = -1;
+    }
+    if (!qol_calm()) {
+        s_flash.age = 0;
+        return;
+    }
+    const uint16_t *pens = slug_flash_step(&s_flash, s_palram[s_pal_bank], s_palram[!s_pal_bank]);
+    if (!pens) return;
+    s_flash_bank = s_pal_bank;
+    for (int i = 0; i < 0x1000; i++) s_pens[s_flash_bank][i] = color_to_argb(pens[i]);
+}
+
 int pal_state_save(FILE *f) {
     int32_t misc[2];
     misc[0] = s_pal_bank | (s_shadow<<1);
@@ -94,6 +117,7 @@ int pal_state_save(FILE *f) {
 }
 
 int pal_state_load(FILE *f) {
+    s_flash.age = 0;
     int32_t misc[2];
     if (fread(s_palram, sizeof(s_palram), 1, f) != 1) return -1;
     if (fread(misc, sizeof(misc), 1, f) != 1) return -1;
@@ -210,7 +234,16 @@ static void collect_extra(void) {
 #include "../../shared/extended/layers.h"
 #include "xfloor.h"
 
+#define FEET_X
+#include "../feet.inc"
+
 void x_frame(uint8_t *r) { x_bounds_frame(r); }
+
+extern uint8_t *bus_wram(void);
+void feet_exec(unsigned a0, unsigned a6, unsigned d0, unsigned d1) {
+    uint8_t *ram = bus_wram();
+    feet_look(x_wide ? ram : NULL, a0, a6, (int)d0, (int)d1);
+}
 
 // Drawing for Metal Slug X. Never changes program bytes.
 static int ms2_cart = 1;
@@ -473,14 +506,15 @@ static int swapped_columns(EdgeMap *p, const MS2MapInfo *m, int *dx, int *dy) {
 
 // Or only part of the columns is written yet: does a good part of the picture still show the old map where it was?
 static int unswapped_columns(EdgeMap *p) {
-    int cols = 0, all = 0;
+    int cols = 0, all = 0, step = 99;
     for (int j = 0; j < 32; j++) {
         int n = p->m.ring + j, t = lspc_vram[0x8200 + n], sx = ms2_x(n);
         if (!(t & 63) || (t & 64) || (lspc_vram[0x8000 + n] & 4095) != 4095 || sx < -16 || sx > 319) continue;
         all++;
         int world = ext_world_column(j, sx, p->x), v = (512 - (t >> 7) - p->y + 8) & 511,
             h = (t & 63) > 32 ? 32 : t & 63, ok = 0, test = 0;
-        if (sx - 16 * world != p->x || (v & 15) != 8 || map_column(&p->m, world) < 0) continue;
+        if (step == 99) step = sx - 16 * world - p->x; // They may have scrolled since
+        if (sx - 16 * world - p->x != step || (v & 15) != 8 || map_column(&p->m, world) < 0) continue;
         for (int a = 0; a < h; a++) {
             int row = (v / 16 + a) & 31;
             row += 32 * ((128 - p->y - row * 16 + 256) >> 9);
@@ -492,7 +526,9 @@ static int unswapped_columns(EdgeMap *p) {
         }
         cols += test >= 4 && ok * 3 >= test;
     }
-    return cols >= 6 && cols * 4 >= all * 3;
+    if (cols < 6 || cols * 3 < all * 2 || abs(step) > 8) return 0;
+    p->x += step;
+    return 1;
 }
 
 static void edge_prepare(void) {
@@ -629,6 +665,10 @@ static void edge_prepare(void) {
                 }
         }
         int best = 0, keepx = p->x, keepy = p->y, was = p->hold;
+        // Or the scroll is the next map's already and the map is not.
+        if (!checks && p->m.map == m.map && !p->hold && p->m.ring == m.ring &&
+            ext_contiguous(ng_frame_start, p->frame, NG_CLOCKS_PER_FRAME))
+            swap = 1;
         if (!(cols < 3 || hits * 2 < checks || hits < 6)) best = ext_consensus(dx, dy, cols, &p->x, &p->y);
         if (best < 3 && swap) {
             p->x = keepx;
@@ -658,6 +698,15 @@ static void edge_prepare(void) {
             x_rubble_scan(p);
             if (!p->leftdone) p->leftdone = x_left_stamped(&m);
             p->hold = 2; // Stays while stamped columns are in view
+        }
+        // The sky behind Mission 4's last street is switched on a picture after its map is set, with nothing of the old
+        // one left. For that picture the sides take it from the map.
+        static int64_t sky_set;
+        if (m.map == 0x340dc8 && p->m.map != m.map) sky_set = ng_frame_start;
+        if (m.map == 0x340dc8 && !checks && ng_frame_start - sky_set <= NG_CLOCKS_PER_FRAME) {
+            p->x = m.previous_x;
+            p->y = top;
+            best = 3;
         }
         // X's mothership in Mission 6 (map 0x35d094): in its death shake the game moves the hull sprites 16 pixels on
         // alternate frames, and the map word in RAM follows a frame later, so the ROM fit misses. The last fit is moved
@@ -858,6 +907,7 @@ static void edge_draw(EdgeMap *p, int line, uint32_t *pixels) {
                 if (world < 0) col = world + (r < 10 ? 12 : r < 16 ? 32 : 8);
                 if (world >= 180 && world < 183) col = world - (r < 8 ? 12 : r == 15 ? 32 : r == 16 ? 16 : 20);
             }
+            if (start60_ && side && x_marsh_gate(p, x, line, &pixels[x + pad])) continue;
             if (six60 && x_six_edge(p, u, y, &pixels[x + pad])) continue;
             if ((temple60 && x_temple_edge(p, u, y, &pixels[x + pad])) ||
                 (start60_ && x_start34(p, u, y, &pixels[x + pad])))
@@ -2931,7 +2981,15 @@ static void draw_fix(int scanline, uint32_t *row) {
             }
         }
     }
+    uint64_t credits = 0;
+    if (qol_no_credits()) {
+        uint16_t cells[40];
+        for (int col = 0; col < 40; col++)
+            cells[col] = lspc_fix_at((col << 5) + (scanline >> 3), fix_line.start + (9 + 8 * col) * 2 * ng_cpu_factor);
+        credits = slug_credit_cells(cells);
+    }
     for (int col = first; col < last; col++) {
+        if (credits >> col & 1) continue; // Show credits Off
         for (int half = 0; half < 2; ++half) {
             int64_t fetch = fix_line.start + (9 + 8 * col + 4 * half) * 2 * ng_cpu_factor;
             uint16_t e = lspc_fix_at((col << 5) + (scanline >> 3), fetch);
@@ -2986,7 +3044,10 @@ static void tutorial_border(int line, uint32_t *row, uint32_t backdrop) {
 
 #include "xmenu.inc"
 void video_render_line(int line, uint32_t *row) {
-    if (!line) start60();
+    if (!line) {
+        flash_pens();
+        start60();
+    }
     mark60(line, 0);
     int scanline = line + NG_FIRST_VISIBLE;
     uint32_t backdrop = s_pens[s_pal_bank][0xFFF];

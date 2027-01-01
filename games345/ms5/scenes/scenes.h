@@ -183,7 +183,9 @@ struct Scenes : margin::NoScenes {
     static constexpr uint32_t kSea = 0x3264a0;     // Mission 4's water (map 13)
     static constexpr uint32_t kCredits = 0x398a74; // The credits' clouds (map 50)
 
-    static bool wraps(uint32_t map) { return map == kSky || map == kCredits; }
+    // (the sea behind Mission 4's glass tunnel too: past its end stood a strip of whatever was last seen, again and again)
+    static constexpr uint32_t kDeep = 0x334b5c;
+    static bool wraps(uint32_t map) { return map == kSky || map == kCredits || map == kDeep; }
 
     // Mission 2's lift: the game takes the hall behind it (map 33) away as soon as its own picture shows no more of it.
     // Its last piece stays at the left of the shaft (map 32) and goes up with it: the first 24 of its 43 columns, as at
@@ -414,6 +416,8 @@ struct Scenes : margin::NoScenes {
         if (stretches(pick.l.base)) return road(pick);
         if (pick.l.base == kShaft) return shaft(pick);
         if (pick.l.base == kRooms) return room(pick);
+        if (pick.l.base == ends::kHall) return ends::pastHall(pick);
+        if (pick.l.base == ends::kMachine) return ends::pastMachine(pick);
         return wraps(pick.l.base) ? (pick.c >= pick.l.w || pick.l.base == kCredits ? round(pick) : margin::kPass)
             : pick.l.tail && pick.c >= pick.l.w ? ends::past(pick, true)
                                                 : margin::kPass;

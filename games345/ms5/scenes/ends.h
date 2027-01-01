@@ -55,6 +55,34 @@ inline bool cell(const End &end, uint32_t base, int w, int h, int v, int y, uint
     return true;
 }
 
+// Mission 3's scaffold: the hall's back wall is drawn in columns 20 to 51 of its map only, and the wide picture showed
+// older columns of its ring past them. There it goes on as past a map's end, where the map has nothing itself
+constexpr uint32_t kHall = 0x309d90;
+constexpr int kHallFrom = 20, kHallTo = 52;
+struct Storey {
+    int16_t top, bottom, from; // Lines of the map; from and turned as in Zone
+    bool turned;
+    const char *cut; // As in End, from line `top` on
+};
+constexpr Storey hall[] = { // The left end, then the right end storey by storey
+    {0, 448, 0, true,
+        "2222223444444444444444444445566666666666666666666555555555555555555555555555554444444444444432100000"
+        "0000122234567777777777777777777777777777777777777777777777777777777777777777777777776543321000000000"
+        "000000000000000012223444444444443333444444443210000000000000000001233345677778889abbbbbbbbbbbbcccccb"
+        "bbbba99aabaaabbcdccddddccbbcdddccccddddddcbbaaaaaaaaaaaaaaa99999999999999999999999999999999999999999"
+        "999999999999999987666665444432100000000012223333"},
+    {256, 336, 385, false,
+        "00000000000000011011000111111111111111110000000000000000000111111112333223334444"},
+    {336, 448, 127, true,
+        "7777777777777766677788888888888888877666543222223455667899999999999999999999999999999999888777777777"
+        "777777777777"},
+    {448, 560, 447, true,
+        "2222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222100"
+        "000123333333"},
+    {560, 704, 381, false,
+        "2211001111111110010001222345677777789a9899aaa987655555555555544444444566789aaaaaaaa98765432222222222"
+        "23334567777677777777777777777777777777777777"}};
+
 // Lines down the map; one over 32 rows does not come round
 inline int down(const margin::Pick &pick) {
     const int y = pick.line - pick.l.oy;
@@ -75,6 +103,37 @@ inline int past(margin::Pick &pick, bool right) {
         return 1;
     }
     return margin::kPass;
+}
+
+// The map before it stops in the same columns: at the left a slab of floor, at the right the big machine (its foot one
+// column further, with a gap). Both turned round there
+constexpr uint32_t kMachine = 0x3072ec;
+inline int pastMachine(margin::Pick &pick) {
+    const bool right = pick.u >= 16 * kHallTo;
+    const int v = right ? pick.u - 16 * kHallTo : 16 * kHallFrom - 1 - pick.u, y = down(pick);
+    if (v < 0 || v >= 48 || y < 336 || y >= (right ? 480 : 368)) return margin::kPass;
+    const int u = right ? 16 * kHallTo - 1 - v : 16 * kHallFrom + v;
+    pick.word(pick.l.base + 4u * (uint32_t(u >> 4) * pick.l.h + (y >> 4)));
+    pick.px = u & 15;
+    pick.py = y & 15;
+    return 1;
+}
+
+inline int pastHall(margin::Pick &pick) {
+    const bool right = pick.c >= kHallTo;
+    const int v = right ? pick.u - 16 * kHallTo : 16 * kHallFrom - 1 - pick.u, y = down(pick);
+    if (v < 0 || v >= 48 || y >= 16 * pick.l.h) return margin::kPass;
+    if (margin::detail::pw(pick.prog, pick.l.base + 4u * (uint32_t(pick.c) * pick.l.h + (y >> 4))) != 0x100)
+        return margin::kPass;
+    const Storey &s = hall[!right ? 0 : y < 336 ? 1 : y < 448 ? 2 : y < 560 ? 3 : 4];
+    if (y < s.top || y >= s.bottom) return margin::kPass;
+    const char c = s.cut[y - s.top];
+    const int cut = c <= '9' ? c - '0' : c - 'a' + 10, at = v < cut ? v : s.turned ? s.from + 1 + v : s.from - 1 - v,
+              u = right ? 16 * kHallTo - 1 - at : 16 * kHallFrom + at;
+    pick.word(pick.l.base + 4u * (uint32_t(u >> 4) * pick.l.h + (y >> 4)));
+    pick.px = u & 15;
+    pick.py = y & 15;
+    return 1;
 }
 
 // The floor goes on past these right ends only in the picture: the game has none there, and the soldier leaving falls.

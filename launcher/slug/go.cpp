@@ -18,6 +18,7 @@
 #endif
 #endif
 #include "archive.h"
+#include "crt_link.h"
 #include "settings.h"
 #include "../runtime/slug_shader_names.h"
 #include "../../shared/slug_operator.h"
@@ -27,6 +28,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <string>
 #include <vector>
 #ifdef __APPLE__ // GunRun.app lies beside the roms folder, not round it, or the folder is in the Library (folders.h)
@@ -36,6 +38,16 @@
 #define ROMS_IN(here) (here / "roms")
 #endif
 namespace fs = std::filesystem;
+
+// A game's program in engine/. On a Mac it may be in an app of its own there (tools/mac_app.py), for Game Mode.
+static fs::path ProgramOf(const fs::path &engine, const std::string &name) {
+#ifdef __APPLE__
+    std::error_code error;
+    const fs::path inside = engine / (name + ".app") / "Contents/MacOS" / name;
+    if (fs::exists(inside, error)) return inside;
+#endif
+    return engine / (name + SLUG_EXE);
+}
 
 // The settings that are read by their place in the list below. The operator's settings (SLUG_OP_...) follow after
 // kOperator.
@@ -48,13 +60,17 @@ enum SettingIndex {
     kDifficulty,
     kLives,
     kVolume,
+    kMusicVolume,
+    kEffectsVolume,
     kMachine,
     kVulcanFix,
     kOperator
 };
 
-// Exit codes the game uses to be started again: with other settings, for Score attack, or at the title
-static constexpr DWORD kStartAgain = 77, kStartAttack = 78, kStartTitle = 79;
+// Exit codes the game uses to be started again: with other settings, for Score attack, at the title, for a Speedrun or for
+// a Boss Rush
+static constexpr DWORD kStartAgain = 77, kStartAttack = 78, kStartTitle = 79, kStartSpeedrun = 80, kStartBossRush = 81;
+static constexpr DWORD kStartLastBoss = kStartBossRush + 7; // (82 on: a Boss Rush against the boss of Mission 1, 2 ... alone)
 
 static const std::vector<recomp::FeatureInfo> &Settings() {
     const unsigned flags = recomp::kFeatureLauncher;
@@ -85,6 +101,10 @@ static const std::vector<recomp::FeatureInfo> &Settings() {
             {"lives", "Game", "Lives", "How many lives you get per credit. The machines were set to 3.", flags,
                 {"3 (normal)", "1", "2", "4", "5", "6", "7", "8", "9"}},
             {"volume", "Game", "Volume", "How loud the game is.", flags,
+                {"100%", "90%", "80%", "70%", "60%", "50%", "40%", "30%", "20%", "10%", "Muted"}},
+            {"music_volume", "Game", "Music volume", "How loud the music is.", flags,
+                {"100%", "90%", "80%", "70%", "60%", "50%", "40%", "30%", "20%", "10%", "Muted"}},
+            {"effects_volume", "Game", "Effects volume", "How loud the sound effects and voices are.", flags,
                 {"100%", "90%", "80%", "70%", "60%", "50%", "40%", "30%", "20%", "10%", "Muted"}},
             // "system_mode" is also named as in 3, 4 and 5.
             {"system_mode", "Game", "Machine",
@@ -118,17 +138,27 @@ static const std::vector<recomp::FeatureInfo> &Settings() {
         for (recomp::FeatureInfo &one : all)
             if (one.name == "run_ahead") one.ids = {SLUG_RUN_AHEAD_IDS}, one.numbered = {SLUG_RUN_AHEAD_NUMBERS};
         all.push_back({"hdr", "Game", "HDR",
-#ifdef __APPLE__
-            "HDR doesn't work on a Mac yet. The picture stays the normal one.",
-#else
-            "Brighter highlights on an HDR screen, like the Steam Deck OLED's. On any other screen the picture stays "
-            "as it is. Set the brightness in the game's own menu, under Display.",
-#endif
-            flags, {"Off", "On"}});
+            "Brighter highlights on an HDR screen, like the Steam Deck OLED's. Subtle lifts only the brightest parts, "
+            "Strong the whole bright half. On any other screen the picture stays as it is. Set the peak brightness in "
+            "the game's own menu, under Display, Advanced.",
+            flags, {"Off", "Subtle", "Strong"}});
+        all.back().ids = {"off", "subtle", "strong"};
+        all.back().numbered = {"off", "strong", "subtle"}; // (1 was On)
         // New settings go here at the end: the ones above are read by their place in the list.
         all.push_back(neogecomp::SlugShaderFeature("Game", flags));
         all.push_back(neogecomp::SlugShaderDriver("Game", flags));
         all.push_back({"overscan", "Game", SLUG_OVERSCAN, SLUG_OVERSCAN_WORDS, flags, {SLUG_OVERSCAN_CHOICES}});
+        if (CrtLink::Possible(fs::path(self).parent_path() / "engine")) {
+            all.push_back({"crt_output", "Game", SLUG_CRT_OUTPUT, SLUG_CRT_OUTPUT_WORDS, flags, {"Off", "On"}});
+            all.push_back({"crt_monitor", "Game", SLUG_CRT_MONITOR, SLUG_CRT_MONITOR_WORDS, flags, {SLUG_CRT_MONITORS}});
+            all.push_back({"crt_display", "Game", SLUG_CRT_SCREEN, SLUG_CRT_SCREEN_WORDS, flags, {SLUG_CRT_SCREENS}});
+        }
+#define X(key, tab, title, words, ...) all.push_back({#key, tab, title, words, flags, {__VA_ARGS__}});
+        SLUG_FLASH(X)
+        SLUG_MUSIC(X)
+#undef X
+        if (game == "mslug4" || game == "mslug5") // D is their own button for it
+            all.erase(std::remove_if(all.begin(), all.end(), [](const recomp::FeatureInfo &one) { return one.name == "slug_attack"; }), all.end());
         return all;
     }();
     return list;
@@ -159,6 +189,47 @@ static std::wstring Quote(const std::wstring &argument) {
     return quoted + L"\"";
 }
 
+// What the CRT rows say
+static CrtLink::Wish CrtWish(const std::vector<int> &values, const std::vector<recomp::FeatureInfo> &settings) {
+    CrtLink::Wish wish;
+    for (size_t i = 0; i < settings.size() && i < values.size(); i++) {
+        if (settings[i].name == "crt_output") wish.output = values[i];
+        if (settings[i].name == "crt_monitor") wish.monitor = values[i];
+        if (settings[i].name == "crt_display") wish.screen = values[i];
+    }
+    return wish;
+}
+
+// All games in "user" share this one.
+static fs::path Shared(const fs::path &folder) {
+    const fs::path whole = fs::absolute(folder);
+    return whole.parent_path().filename() == L"user" ? whole.parent_path() : whole;
+}
+
+// Keeps what the player changed in the game's own menu.
+static void TakeChoices(const fs::path &choices, const fs::path &file, const std::vector<recomp::FeatureInfo> &settings,
+    const std::function<void(int)> &fullscreen) {
+    std::ifstream from(choices);
+    if (!from) return;
+    recomp::Ini after(file);
+    after.load();
+    for (std::string entry; std::getline(from, entry);) {
+        const size_t equals = entry.find('=');
+        if (equals == std::string::npos) continue;
+        const std::string name = entry.substr(0, equals);
+        const int value = atoi(entry.c_str() + equals + 1);
+        if (name == "fullscreen") fullscreen(value);
+        for (size_t i = 0; i < settings.size(); i++)
+            if (settings[i].name == name && value >= 0 && value < static_cast<int>(settings[i].choices.size()) &&
+                recomp::FeatureValues(after, settings)[i] != value)
+                recomp::SetFeature(after, settings, i, value);
+    }
+    after.save();
+    from.close();
+    std::error_code error;
+    fs::remove(choices, error);
+}
+
 #include "go6.h"
 #include "goxx.h"
 
@@ -169,7 +240,7 @@ static const std::vector<recomp::FeatureInfo> &SettingsOf(const std::string &gam
 }
 
 static void ListTraining(const fs::path &engine, const std::string &game) {
-    const fs::path program = engine / ((game == "mslug6" ? "ms6play" : game) + SLUG_EXE);
+    const fs::path program = ProgramOf(engine, game == "mslug6" ? "ms6play" : game);
     std::error_code error;
     if (!fs::exists(program, error)) return;
     std::wstring line = Quote(program.wstring()) + L" --list-training";
@@ -326,7 +397,15 @@ int main(int argc, char **argv) {
         wchar_t own[32768];
         GetModuleFileNameW(nullptr, own, 32768);
         const std::string game = fs::path(own).stem().u8string();
-        fputs(recomp::FeatureListText(SettingsOf(game)).c_str(), stdout);
+        // Show credits is shown after Show level. (The programs read the list by its places, so only the copy changes.)
+        std::vector<recomp::FeatureInfo> shown = SettingsOf(game);
+        const auto named = [&shown](const char *name) {
+            return std::find_if(shown.begin(), shown.end(), [name](const auto &one) { return one.name == name; });
+        };
+        if (const auto level = named("show_level"), credits = named("show_credits");
+            level != shown.end() && credits != shown.end())
+            std::rotate(level + 1, credits, credits + 1);
+        fputs(recomp::FeatureListText(shown).c_str(), stdout);
         fflush(stdout);
         // The game itself prints the rows of Training and Cheats, which it reads from settings.ini by itself. XX's are
         // in its list already.
@@ -342,8 +421,9 @@ int main(int argc, char **argv) {
     fs::path rom, folder;
     bool turbo = false, full = false;
     std::string console_rom;
-    // load: the number of a save slot. start: "attack" (Score attack), or the number of a mission. from: where in that
-    // mission, 0 its beginning.
+    // load: the number of a save slot. start: "attack" (Score attack), "speedrun", "bossrush" (bossrush3: Mission 3's boss alone),
+    // or the number of a mission.
+    // from: where in that mission, 0 its beginning.
     std::wstring load, start, from;
     std::vector<std::wstring> rest;
     for (int i = 1; i < arg_count; i++) {
@@ -354,6 +434,8 @@ int main(int argc, char **argv) {
             folder = args[++i];
         else if (option == L"--version" && i + 1 < arg_count)
             turbo = std::wstring(args[++i]) == L"turbo";
+        else if (option == L"--soundtrack" && i + 1 < arg_count)
+            SetEnvironmentVariableW(L"SLUG_SOUNDTRACK", args[++i]);
         else if (option == L"--fullscreen")
             full = true;
         else if (option == L"--load" && i + 1 < arg_count)
@@ -408,6 +490,7 @@ int main(int argc, char **argv) {
     const KeepFull keep_full{folder / "settings.ini", full, full_given};
     if (id == "mslugxx") return double_x::Run(id, engine, rom, folder, full, start, from, rest, SettingsOf(id));
     if (id == "mslug6") return six::Run(id, engine, rom, folder, full, load, start, from, rest, SettingsOf(id));
+    CrtLink crt(engine, Shared(folder));
     // Once for each start. The game can ask to be started again with other settings (kStartAgain).
     for (;;) {
         recomp::Ini ini(folder / "settings.ini");
@@ -434,6 +517,7 @@ int main(int argc, char **argv) {
             }
             if (SlugOldChoices(ini)) added = true;
             if (slug::NewButtons(id, ini)) added = true;
+            if (slug::HotKeys(ini)) added = true;
             static const char *const second[][2] = {{"up", "W"}, {"down", "S"}, {"left", "A"}, {"right", "D"},
                 {"b1", "G"}, {"b2", "H"}, {"b3", "J"}, {"b4", "K"}, {"start", "2"}, {"coin", "6"}};
             for (const auto &key : second) fill_in("keyboard2", key[0], key[1]);
@@ -441,7 +525,9 @@ int main(int argc, char **argv) {
             if (added) ini.save();
         }
         const std::vector<int> values = recomp::FeatureValues(ini, Settings());
-        const int width = values[kShape] == 0 ? 400 : values[kShape] == 1 ? 360 : 320;
+        // On a CRT the picture is the arcade's own, whatever is chosen: shared/slug_crt.h.
+        const bool on_crt = crt.On(CrtWish(values, Settings()));
+        const int width = on_crt ? 320 : values[kShape] == 0 ? 400 : values[kShape] == 1 ? 360 : 320;
         // 0: 4:3. 1: wide picture with the original play area. 2: wide picture, full width.
         const int view = width == 320 ? 0 : values[kArea] == 0 ? 2 : 1;
         const bool fast = values[kSpeed] == 0;
@@ -503,6 +589,9 @@ int main(int argc, char **argv) {
                        values[kDifficulty] == 0 && values[kLives] == 0 && operator_setting(SLUG_OP_play_time) == 0;
         // Scores only count with the usual difficulty, lives and time limit (shared/training/slug_attack.h).
         SetEnvironmentVariableA("SLUG_ATTACK_BOARD", normal_rules ? nullptr : attack ? "run" : "other");
+        // A Speedrun or Boss Rush has the player's own, and its box says so
+        SetEnvironmentVariableA("SLUG_RUN_LEVEL", std::to_string(levels[values[kDifficulty]]).c_str());
+        SetEnvironmentVariableA("SLUG_RUN_LIVES", std::to_string(lives[values[kLives]]).c_str());
         // Free play, difficulty, lives, continue, time limit, and whether Show level differs from what the game does by
         // itself (only the first game shows the level).
         SetEnvironmentVariableA("MSLUG_DIPS",
@@ -522,12 +611,15 @@ int main(int argc, char **argv) {
                 .c_str());
         // 5's program lists Portuguese and Spanish too, but has no text for them. So its menu leaves them out.
         SetEnvironmentVariableA("SLUG_LANGUAGES", id == "mslug5" ? "2" : nullptr);
-        SetEnvironmentVariableA("SLUG_STRETCH", values[kStretch] ? "1" : nullptr);
+        SetEnvironmentVariableA("SLUG_STRETCH", values[kStretch] && !on_crt ? "1" : nullptr);
         SetEnvironmentVariableA("SLUG_VOLUME", volume.c_str());
         // For the settings in the game's own menu: the values now, and the file where the menu writes what the player
         // changes.
         const fs::path choices = folder / "choices.txt";
         fs::remove(choices, error);
+        const fs::path crt_choices = fs::absolute(folder) / "crt-choices.txt";
+        fs::remove(crt_choices, error);
+        crt.Environment(crt_choices);
         std::string now = std::to_string(values[kShape]) + " " + std::to_string(values[kArea]) + " " +
             std::to_string(values[kSpeed]) + " " + std::to_string(values[kStretch]) + " " +
             std::to_string(values[kDifficulty]) + " " + std::to_string(values[kLives]) + " " + std::to_string(console);
@@ -540,18 +632,16 @@ int main(int argc, char **argv) {
         SetEnvironmentVariableA("SLUG_WINDOW_SHAPE", std::to_string(values[kShape]).c_str());
         // The folder for videos and screenshots (shared/slug_capture.h). All games in "user" share one.
         SetEnvironmentVariableW(L"SLUG_CAPTURES",
-            ((fs::absolute(folder).parent_path().filename() == L"user" ? fs::absolute(folder).parent_path() : folder) /
-                "Recordings")
-                .c_str());
+            (Shared(folder) / "Recordings").c_str());
         if (new_engine) {
-            program = engine / (id + SLUG_EXE);
+            program = ProgramOf(engine, id);
             SetEnvironmentVariableA("NEOGEOMP_WIDTH", std::to_string(width).c_str());
             SetEnvironmentVariableA("NEOGEOMP_EXTENDED", view ? "1" : "0");
             // 0 keeps the game's own limits.
             SetEnvironmentVariableA("NEOGEOMP_REACH", view == 1 ? "0" : nullptr);
             arguments = {L"--roms", Together(rom, here, folder / "files" / "roms").wstring(), L"--cpu-speed", fast ? L"2" : L"1", L"--settings",
                 (folder / "settings.ini").wstring(), L"--saves", saves.wstring()};
-            if (full) arguments.push_back(L"--fullscreen");
+            if (full || on_crt) arguments.push_back(L"--fullscreen");
 #ifdef __linux__
             // (4:3 as well: old graphics chips that Vulkan only half supports show it scrambled)
             arguments.push_back(L"--software");
@@ -588,10 +678,10 @@ int main(int argc, char **argv) {
             for (const std::string &one : Neogeo(rom, here)) from.push_back(one);
             if (!Unpack(parts, from, files, why))
                 return Fail(id, why);
-            program = engine / (turbo ? "mslug2t" SLUG_EXE : id + SLUG_EXE);
+            program = ProgramOf(engine, turbo ? "mslug2t" : id);
             SetEnvironmentVariableA("SLUG_SETUP",
                 (std::to_string(fast) + " " + std::to_string(view) + " " + (width == 400 ? "1" : "0") +
-                    (full ? " 1" : " 0"))
+                    (full || on_crt ? " 1" : " 0"))
                     .c_str());
             // Straight to the title: the number of frames to skip, up to the last empty picture before the title. With
             // the language set to Japanese, 1 first shows a notice for 300 frames.
@@ -616,7 +706,7 @@ int main(int argc, char **argv) {
             static const char *const names[][2] = {{"up", "up"}, {"down", "down"}, {"left", "left"}, {"right", "right"},
                 {"b1", "a"}, {"b2", "b"}, {"b3", "c"}, {"b4", "d"}, {"start", "start"}, {"coin", "select"}};
             static const char *const pads[] = {
-                "dpup", "dpdown", "dpleft", "dpright", "x", "a", "b", "y", "start", "back"};
+                "dpup", "dpdown", "dpleft", "dpright", "x", "a", "b", "y", "start", "none"};
             std::vector<std::string> lines;
             {
                 std::ifstream file(folder / "player.ini");
@@ -687,30 +777,15 @@ int main(int argc, char **argv) {
                     after.save();
                 }
         }
-        if (std::ifstream file(choices); file) {
-            recomp::Ini after(folder / "settings.ini");
-            after.load();
-            for (std::string entry; std::getline(file, entry);) {
-                const size_t equals = entry.find('=');
-                if (equals == std::string::npos) continue;
-                const std::string name = entry.substr(0, equals);
-                const int value = atoi(entry.c_str() + equals + 1);
-                if (name == "fullscreen") full = value != 0;
-                for (size_t i = 0; i < Settings().size(); i++)
-                    if (Settings()[i].name == name && value >= 0 &&
-                        value < static_cast<int>(Settings()[i].choices.size()) &&
-                        recomp::FeatureValues(after, Settings())[i] != value)
-                        recomp::SetFeature(after, Settings(), i, value);
-            }
-            after.save();
-            file.close();
-            fs::remove(choices, error);
-        }
+        // (a CRT is always full screen: that says nothing about the player's own choice)
+        TakeChoices(choices, folder / "settings.ini", Settings(), [&](int value) { full = on_crt ? full : value != 0; });
+        TakeChoices(crt_choices, folder / "settings.ini", Settings(), [](int) {});
+        crt.Ended();
         DWORD code = 1;
         GetExitCodeProcess(process.hProcess, &code);
         CloseHandle(process.hProcess);
         CloseHandle(process.hThread);
-        if (code < kStartAgain || code > kStartTitle) return static_cast<int>(code);
+        if (code < kStartAgain || code > kStartLastBoss) return static_cast<int>(code);
         // A mission chosen in the launcher is only for the first start.
         start.clear();
         // Go on where the player was (slot 0). A save from the other play area or machine doesn't work here. In that
@@ -718,9 +793,10 @@ int main(int argc, char **argv) {
         recomp::Ini next(folder / "settings.ini");
         next.load();
         const std::vector<int> next_values = recomp::FeatureValues(next, Settings());
-        const bool full_next = next_values[kShape] != 2 && next_values[kArea] == 0,
+        const bool crt_next = crt.On(CrtWish(next_values, Settings()));
+        const bool full_next = !crt_next && next_values[kShape] != 2 && next_values[kArea] == 0,
                    console_next = next_values[kMachine] == 1;
-        if (new_engine && next.has("features", "fullscreen")) full = next.get("features", "fullscreen") != "0";
+        if (new_engine && !on_crt && next.has("features", "fullscreen")) full = next.get("features", "fullscreen") != "0";
         if (full_next == (view == 2) && console_next == console) {
             load = L"0";
         } else {
@@ -732,5 +808,7 @@ int main(int argc, char **argv) {
         if (next_values[kOperator + SLUG_OP_game_language] != values[kOperator + SLUG_OP_game_language]) load = L"";
         if (code != kStartAgain) load = L"";
         if (code == kStartAttack) start = L"attack";
+        if (code == kStartSpeedrun) start = L"speedrun";
+        if (code >= kStartBossRush) start = L"bossrush" + (code > kStartBossRush ? std::to_wstring(code - kStartBossRush) : L"");
     }
 }

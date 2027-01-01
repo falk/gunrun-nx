@@ -86,7 +86,7 @@ template <class Extra, int N> inline int resolve(uint64_t frame, int scan, const
     // A part of the list with nothing on screen (a player alone there, wholly in a margin) has no column to vouch for
     // the clipped ones: while its place and the ones beside it hold nothing, the newest submitted for it count
     // (only of the last frame that list was built in: an older one would be a second, late copy of a thing that moves)
-    uint64_t newest[382] = {}, built[2] = {};
+    uint64_t newest[382] = {}, built[2] = {}, onShow[2] = {}; // onShow: when the newest list now on the screen was built
     // ... and only where nothing else of the lists is drawn: a late copy always lies over the thing itself
     const Column *sure[768], *lone[64];
     int sures = 0, lones = 0;
@@ -100,6 +100,7 @@ template <class Extra, int N> inline int resolve(uint64_t frame, int scan, const
             next[c.down] = c.slot;
             live[c.down] = c.matches(v);
             if (live[c.down]) {
+                onShow[c.down] = std::max(onShow[c.down], c.frame + 1);
                 if (c.tick > seen) seen = c.tick;
                 if (const int g = which(c.key); g >= 0) still[g] |= 1ull << (c.nth & 63);
                 covered[c.slot] = actor[c.slot] = true;
@@ -129,7 +130,9 @@ template <class Extra, int N> inline int resolve(uint64_t frame, int scan, const
             newest[c.slot] == c.frame + 1 && bare(c.slot - 1) && bare(c.slot) && bare(c.slot + 1);
         if ((!before && !after) || (before && !prev->matches(v)) || (after && !live[c.down]) ||
             (before && covered[prev->slot])) { // covered: a newer list already reached this place
-            if (alone && !off && lones < 64) lone[lones++] = &c;
+            // The lists take turns. Of the last boss's rings, which grow by a column and more a step, the turn before is old
+            const bool old = (c.attr >> 8) == 0x51 && onShow[!c.down] > c.frame + 1;
+            if (alone && !old && !off && lones < 64) lone[lones++] = &c;
             continue;
         }
         if (g >= 0) still[g] |= 1ull << (c.nth & 63);
@@ -183,5 +186,17 @@ template <class Extra, int N> inline int resolve(uint64_t frame, int scan, const
         for (int n = i; n < k; n++) out[n].priority >>= 1;
     }
     return count;
+}
+
+// What resolve() finds out about the list on the screen (shown), nothing else: for a line that is not drawn. Not for the
+// first line of a frame, where resolve() may have to start afresh.
+inline void glance(uint64_t frame, const uint16_t *v) {
+    uint64_t seen = 0;
+    for (uint64_t i = total; i-- > 0 && total - i <= kRing;) {
+        const auto &c = ring[i % kRing];
+        if (c.frame + 8 < frame) break;
+        if (!c.clipped && c.tick > seen && c.matches(v)) seen = c.tick;
+    }
+    if (seen) shown = seen;
 }
 } // namespace preclip

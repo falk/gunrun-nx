@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Tommy McLeroy. Part of neogecomp.
 #include "neogeo_sound.h"
 
+#include "../../../shared/slug_parts.h"
+
 #include "../runtime/native_z80.h"
 #include "../runtime/state.h"
 #include "../third_party/ymfm_opn.h"
@@ -26,6 +28,7 @@ namespace {
 struct NeoSound::Chip : public ymfm::ymfm_interface {
     std::unique_ptr<ymfm::ym2610> ym;
     NeoSound *owner = nullptr;
+    slug::SoundParts parts; // Music volume and Effects volume
     uint64_t expired[2] = {};
     // The chip's outputs at 500 kHz taken down to a sample's rate: a low-pass (a Blackman-windowed sinc, 20 kHz, flat
     // below it and nothing left past 35 kHz: what is between folds back above 20 kHz, unheard) worked out once a sample
@@ -110,6 +113,7 @@ struct NeoSound::Chip : public ymfm::ymfm_interface {
     }
     // The chip brought up to `now` (its clocks): its timers, and its samples
     void Run(uint64_t now, bool held, std::vector<int16_t> &out) {
+        ym->set_levels(parts.Levels());
         for (;;) {
             const uint64_t at = std::min({t.timerAt[0], t.timerAt[1], t.sampleAt});
             if (at > now) {
@@ -162,6 +166,7 @@ void NeoSound::Reset(uint64_t cpuCycles, bool powerOn) {
     // every 16, and run at 144 its FM and ADPCM went at a ninth of their speed)
     m->ym->set_fidelity(ymfm::OPN_FIDELITY_MAX);
     m->ym->reset();
+    m->parts.Program(m1, m1Size);
     const uint64_t now = cpuCycles / kCpuCyclesPerCycle;
     m->t = Chip::Times{};
     m->t.now = now * 2;
@@ -289,6 +294,7 @@ void NeoSound::Out(uint16_t port, uint8_t value) {
     case 0x07:
         m->Run(z80.cycles * 2, held, out);
         m->ym->write(at & 3, value);
+        m->parts.Write(at & 3, value, m_ram);
         ymWrites++;
         if (static FILE *log = getenv("NEOGECOMP_YM_LOG") ? fopen(getenv("NEOGECOMP_YM_LOG"), "w") : nullptr; log) {
             fprintf(log, "%llu %u %02X\n", (unsigned long long)(z80.cycles / 67584), at & 3, value);
@@ -373,6 +379,7 @@ void NeoSound::Serialize(Archive &ar) {
     ar.Bytes(m->decimate.right, sizeof m->decimate.right);
     ar.Pod(m->decimate.at);
     if (!ar.Saving()) {
+        m->parts.Loaded(m_ram);
         CodeMapped();
     }
 }

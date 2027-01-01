@@ -14,6 +14,18 @@ def run(*c):
     if r.returncode:raise SystemExit(f'{Path(str(c[0])).name}: {r.stdout[-500:]} {r.stderr[-1500:]}')
     return r.stdout+r.stderr
 SITES={'1':(),'2':(0x4a34,0x4c9c,0x4f08,0x89b4,0x8ba0),'2t':(0x4a34,0x4c9c,0x4f08,0x89b4,0x8ba0),'x':(0x1b972,0x1bd24,0x1c0e0,0x1c596,0x1e78a,0x1e952,0x1ea54,0x1ebbc,0x1c256,0x1edba,0x1edc4)} # (shot limits: rewritten in the program for the wide picture)
+HITS=(0x77ce4,0x77fde,0x781e4) # (2 and 2 Turbo: what touches what is counted wider in Full width, ms2_hits in games12/ms2/bounds2.inc)
+def hits(t):
+    k=0
+    for a in HITS:
+        for at,old,new in((0,'(uint16_t)0x0u','(uint16_t)-ms2_hit_side'),(0x1e,'(uint16_t)0x140u','(uint16_t)(0x140+2*ms2_hit_side)'),(0x26,'(uint16_t)0x140u','(uint16_t)(0x140+2*ms2_hit_side)'),(0x2e,'(uint16_t)0x140u','(uint16_t)(0x140+2*ms2_hit_side)'),(0x54,', 4)',', ms2_hit_side?5:4)'),(0x58,', 4)',', ms2_hit_side?5:4)')):
+            i=t.find('L_%06X:;\n    { NG_INSN('%(a+at)) if at!=0x2e else t.find('\n    { NG_INSN(8); uint16_t v = (uint16_t)0x140u;',t.find('L_%06X:;\n'%(a+0x2a))) if 'L_%06X:;\n'%(a+0x2a) in t else -1 # (the third has no label of its own everywhere)
+            if i<0:continue
+            j=t.index('\n',i+12);l=t[i:j];assert l.count(old)==1,l
+            l=l.replace(old,new).replace('{ NG_INSN','{ extern int ms2_hit_side; NG_INSN')
+            if at>=0x54:assert l.count('ng_cycles += 8;')==1;l=l.replace('ng_cycles += 8;','ng_cycles += ms2_hit_side?10:8;')
+            t=t[:i]+l+t[j:];k+=1
+    return t,k
 ZIPS={'1':('neogeo','mslug'),'2':('neogeo','mslug2'),'2t':('neogeo','mslug2','mslug2t'),'x':('neogeo','mslugx')}
 def unpack(g,roms,o):
     """the ROM files of a game from its zips (a later zip's files count); 2 Turbo's program under the name the translator reads"""
@@ -29,7 +41,7 @@ def toolkit(g,out,roms):
     cnf='-DMUSASHI_CNF="ng_musashi_conf.h"';inc=['-I'+str(x) for x in(K/'include',K/'src',K/'tools/m68krecomp',M,str(K)+'-gen')];f=['-w','-O2','-DNDEBUG','-std=gnu11',cnf,*inc]
     o=[b.cc(K/f'tools/m68krecomp/{x}.c',f) for x in('decode','emit','recomp')]+[b.cc(K/'src/romload.c',f)]+([b.cc(R/'x/generator.c',f)] if g=='x' else [b.cc(own/'recomp_main.c',f),b.cc(own/'game.c',f)]);b.wait()
     stub=w/'stub.c';stub.write_text('void ms2_interpreted_column(unsigned a,unsigned b,unsigned c,unsigned d,unsigned e,unsigned f,unsigned g){}\n');exe=w/'translator.exe';shutil.rmtree(w/'roms',ignore_errors=True);roms=unpack(g,roms,w/'roms')
-    run('clang',*o,*([stub] if g!='2' and g!='2t' else []),P/f'objects/toolkit{n}/libmusashi.a','-lm','-o',exe);raw.mkdir(exist_ok=True)
+    run('clang',*o,*([stub] if g!='2' and g!='2t' else []),B.OBJECTS/f'toolkit{n}/libmusashi.a','-lm','-o',exe);raw.mkdir(exist_ok=True)
     print(run(exe,'--rom-path',Path(roms).resolve(),'--out',raw,'--files','16',*([] if g=='x' else ['--entries',E/('1' if g=='1' else '2')/'68000.txt']))[-300:].strip())
     for p in sorted(raw.glob('recomp_*.c')):
         t=p.read_text()
@@ -40,6 +52,12 @@ def toolkit(g,out,roms):
             for x in SITES[g]:t=re.sub(r'(?m)^(L_%06X:.*\n)'%x,lambda m:m[1]+'    { CPU.pc = 0x%06Xu; return; }\n'%x,t)
         p.write_text(t)
     print(run(sys.executable,H/'dedupe.py',raw,out)[-300:].strip());shutil.rmtree(w)
+    if g in('2','2t'):
+        n=0
+        for p in sorted(out.glob('recomp_*.c')):
+            b=p.read_bytes();t,k=hits(b.decode());n+=k
+            if k:p.write_bytes(t.encode())
+        assert n==18,n
 def z80_tables(d):
     """the checks of the player's sound ROM: by a hash instead of its bytes (ready/345/native_z80.h)"""
     for f in d.glob('z80_*table.cpp'):

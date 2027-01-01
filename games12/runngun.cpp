@@ -7,10 +7,13 @@
 
 #include "../shared/training/nc/runtime/hit_boxes.h"
 #include "slug_attack.h"
+#include "../shared/slug_debug.h"
 
 #include <algorithm>
 #include <string>
 #include <vector>
+
+extern "C" uint16_t lspc_vram[0x10000]; // lspc.c
 
 namespace neogecomp::runngun {
 
@@ -33,6 +36,7 @@ namespace {
         kFeatures
     };
     int g_at[kFeatures];
+    int g_debugAt = -1; // The Debug page's rows, one after the other (slug_debug.h)
     int Value(const std::vector<int> &values, Feature f) {
         const int at = g_at[f];
         return at >= 0 && static_cast<size_t>(at) < values.size() ? values[static_cast<size_t>(at)] : -1;
@@ -40,7 +44,7 @@ namespace {
 
     // Stored in Board::featureWords (saved and restored with every save state / rewind / rollback)
     enum Kept {
-        kScoreAttack,     // 1 while a Score attack run is active
+        kScoreAttack,     // 1 while a Score attack run or a Speedrun is active, kRush while a Boss Rush is (and on: against one)
         kSeenGame,        // 1 once inGame() has become true in this Score attack run
         kPeakScore,       // highest P1 score seen during this Score attack run
         kBeatBest,        // 1 if this Score attack run has beaten the saved best score
@@ -51,12 +55,18 @@ namespace {
         kProtected,       // 1 while invincible (cheat on or running unseen to boss)
         kPointPlus,       // Start in the stage at: the place chosen (Facts::points) + 1, or 0 for its beginning
         kWeaponPlus,      // First weapon chosen + 1, or 0 for the game's own
+        kRushedPlus,      // Boss Rush: the last stage whose boss was reached + 1
         kWords
     };
+    constexpr uint32_t kRush = 2;
+    bool Rushes(const Board &b) {
+        return b.featureWords[kScoreAttack] >= kRush;
+    }
     static_assert(kWords <= 64, "Board::featureWords holds 64");
 
-    enum class Pending { None, BeginStage, ScoreAttack };
+    enum class Pending { None, BeginStage, Run };
     Pending g_pending = Pending::None;
+    int g_run = 0; // Which (slugattack::Kind)
 
     // Standard MVS backup RAM credit counter for slot 1 (0xD00034 -> backup[0x34])
     constexpr size_t kMvsCreditOffset = 0x34;
@@ -69,15 +79,18 @@ namespace {
         b.featureWords[kBossSkipActive] = 0;
         b.featureWords[kLastStagePlus] = 0;
         b.featureWords[kProtected] = 0;
-        if (g_pending == Pending::ScoreAttack) {
-            slugattack::Begin(SavesDir());
-            b.featureWords[kScoreAttack] = 1;
+        b.featureWords[kRushedPlus] = 0;
+        if (g_pending == Pending::Run) {
+            const bool timed = g_run != slugattack::kScoreRun;
+            const uint32_t one = static_cast<uint32_t>(std::max(g_run - slugattack::kBossRush, 0)); // The boss's mission
+            slugattack::Begin(SavesDir(), g_run, one && one <= g_facts.bosses.size() ? g_facts.bosses[one - 1] : "");
+            b.featureWords[kScoreAttack] = g_run >= slugattack::kBossRush ? kRush + one : 1;
             b.featureWords[kSeenGame] = 0;
             b.featureWords[kPeakScore] = 0;
             b.featureWords[kBeatBest] = 0;
-            b.featureWords[kTargetStagePlus] = 0;
+            b.featureWords[kTargetStagePlus] = one;
             b.featureWords[kUnseenActive] = g_facts.unseenTo ? 1u : 0u;
-            if (b.backup.size() > kMvsCreditOffset) {
+            if (!timed && b.backup.size() > kMvsCreditOffset) {
                 b.backup[kMvsCreditOffset] = 0;
             }
         } else if (g_pending == Pending::BeginStage) {
@@ -90,16 +103,20 @@ namespace {
     }
 
     // Whether a place further into the stage is chosen (its boss, or one of its checkpoints), and whether it is reached
-    bool WantsPoint(const std::vector<int> &values) {
-        return g_facts.atPoint ? Value(values, kStartPoint) > 0 : g_facts.bossOn && Value(values, kToBoss) > 0;
+    // (the place + 1: a Boss Rush has its own, the last one, which is the boss, whatever the player's setting says)
+    int PointOf(const Board &b, const std::vector<int> &values) {
+        return Rushes(b) ? static_cast<int>(g_facts.points.size()) : Value(values, kStartPoint);
+    }
+    bool WantsPoint(const Board &b, const std::vector<int> &values) {
+        return g_facts.atPoint ? PointOf(b, values) > 0 : g_facts.bossOn && Value(values, kToBoss) > 0;
     }
     bool AtPoint(const Board &b, const std::vector<int> &values) {
-        return g_facts.atPoint ? g_facts.atPoint(b, Value(values, kStartPoint) - 1) : g_facts.bossOn(b);
+        return g_facts.atPoint ? g_facts.atPoint(b, PointOf(b, values) - 1) : g_facts.bossOn(b);
     }
     // Each stage, as it begins, is run on to the place chosen. Nothing but the board and the features decides it, before
     // each frame, so that online play and replays go alike
     void UpdateSkip(Board &b, const std::vector<int> &values) {
-        if (!WantsPoint(values) || !g_facts.inStage || !g_facts.stage || !g_facts.inStage(b)) {
+        if (!WantsPoint(b, values) || !g_facts.inStage || !g_facts.stage || !g_facts.inStage(b)) {
             b.featureWords[kBossSkipActive] = 0;
             b.featureWords[kLastStagePlus] = 0;
             return;
@@ -107,10 +124,12 @@ namespace {
         const uint32_t stageKey = static_cast<uint32_t>(g_facts.stage(b) + 1);
         if (b.featureWords[kLastStagePlus] != stageKey) {
             b.featureWords[kLastStagePlus] = stageKey;
-            b.featureWords[kBossSkipActive] = 1;
+            // (a Boss Rush goes to each boss once: not again after a CONTINUE, nor in the ending)
+            b.featureWords[kBossSkipActive] = !Rushes(b) || stageKey > b.featureWords[kRushedPlus];
         }
         if (b.featureWords[kBossSkipActive] && AtPoint(b, values)) {
             b.featureWords[kBossSkipActive] = 0;
+            b.featureWords[kRushedPlus] = stageKey;
         }
     }
 
@@ -229,11 +248,13 @@ namespace {
     }
 
     int OnUnseen(Board &b, const std::vector<int> &values) {
-        const bool scoreAttack = b.featureWords[kScoreAttack] != 0;
-        const bool toPoint = !scoreAttack && WantsPoint(values);
+        const bool rush = Rushes(b), scoreAttack = b.featureWords[kScoreAttack] != 0 && !rush;
+        const bool toPoint = !scoreAttack && WantsPoint(b, values);
         if (b.featureWords[kUnseenActive] && g_facts.unseenTo) {
             int target = -1;
-            if (!scoreAttack) {
+            if (rush) {
+                target = std::max(static_cast<int>(b.featureWords[kScoreAttack] - kRush) - 1, 0);
+            } else if (!scoreAttack) {
                 const int chosen = Value(values, kStartStage);
                 target = chosen > 0 ? chosen - 1 : 0;
                 b.featureWords[kTargetStagePlus] = static_cast<uint32_t>(target + 1);
@@ -263,16 +284,43 @@ namespace {
         return toPoint && b.featureWords[kBossSkipActive] && !AtPoint(b, values) ? 0 : -1;
     }
 
+    // The vehicle's button goes down: once per press, from whether it is held. (The game's own "just pressed" byte is
+    // often cleared again before anybody here can look.)
+    constexpr int kAskedWord = 60; // Board::featureWords: who held it last frame, a bit each
+    bool AsksNow(Board &b, int side) {
+        const uint32_t bit = 1u << side, was = b.featureWords[kAskedWord] & bit, held = g_facts.asks(b, side) ? bit : 0;
+        b.featureWords[kAskedWord] = (b.featureWords[kAskedWord] & ~bit) | held;
+        return held && !was;
+    }
+
+    uint16_t *Fix(Board &) {
+        return lspc_vram + 0x7000;
+    }
+
     void OnBeforeFrame(Board &b, const std::vector<int> &values) {
+        if (g_debugAt >= 0) {
+            const bool may = !b.featureWords[kScoreAttack] && !b.featureWords[kUnseenActive] && !b.featureWords[kBossSkipActive];
+            slugdebug::Frame(b, g_facts.makers, may ? values.data() + g_debugAt : nullptr, g_facts.inStage(b), Fix);
+        }
         const bool scoreAttack = b.featureWords[kScoreAttack] != 0;
         if (scoreAttack) {
-            b.featureWords[kTargetStagePlus] = 0;
-            b.featureWords[kProtected] = 0;
-            b.featureWords[kBossSkipActive] = 0;
-            b.featureWords[kPointPlus] = 0;
+            const bool rush = Rushes(b);
+            if (rush && !b.featureWords[kUnseenActive]) {
+                UpdateSkip(b, values);
+            }
+            const bool onTheWay = rush && (Going(b) || b.featureWords[kBossSkipActive]);
+            b.featureWords[kTargetStagePlus] = rush ? b.featureWords[kScoreAttack] - kRush : 0;
+            b.featureWords[kProtected] = onTheWay;
+            if (!rush) {
+                b.featureWords[kBossSkipActive] = 0;
+            }
+            b.featureWords[kPointPlus] = rush ? static_cast<uint32_t>(PointOf(b, values)) : 0;
             b.featureWords[kWeaponPlus] = 0;
             if (g_facts.invincible) {
-                g_facts.invincible(b, false);
+                g_facts.invincible(b, onTheWay);
+            }
+            if (onTheWay && g_facts.infiniteTime) { // (the lives stay as they are)
+                g_facts.infiniteTime(b);
             }
             // The coins and Start of player 2 are held back where the controls are read (slugattack::Hold).
             // Free play: the player's own, as below.
@@ -290,7 +338,7 @@ namespace {
                 before[f] = now;
             }
             if (more) {
-                slugattack::Say("CHEATS ARE OFF IN SCORE ATTACK");
+                slugattack::Say(slugattack::NoCheats());
             }
             return;
         }
@@ -313,7 +361,7 @@ namespace {
         }
         b.featureWords[kPointPlus] = static_cast<uint32_t>(std::max(Value(values, kStartPoint), 0));
         b.featureWords[kWeaponPlus] = static_cast<uint32_t>(std::max(Value(values, kStartWeapon), 0));
-        const bool skippingToBoss = (Going(b) && WantsPoint(values)) || b.featureWords[kBossSkipActive] != 0;
+        const bool skippingToBoss = (Going(b) && WantsPoint(b, values)) || b.featureWords[kBossSkipActive] != 0;
         const bool inv = skippingToBoss || Value(values, kInvincible) > 0;
         b.featureWords[kProtected] = inv ? 1u : 0u;
 
@@ -336,7 +384,7 @@ namespace {
             g_facts.infiniteAmmo(b);
         }
         for (int side = 0; side < 2 && Value(values, kCallVehicle) > 0 && !skippingToBoss; side++) {
-            if (g_facts.inStage(b) && g_facts.asks(b, side)) {
+            if (AsksNow(b, side) && g_facts.inStage(b)) {
                 g_facts.callVehicle(b, side);
             }
         }
@@ -378,12 +426,13 @@ namespace {
     }
 
     void OnCommand(int which) {
-        g_pending = (which == 0) ? Pending::ScoreAttack : Pending::None;
+        g_pending = which >= 0 ? Pending::Run : Pending::None;
+        g_run = which;
     }
 } // namespace
 
 int TargetStage(const Board &b) {
-    if (b.featureWords[kScoreAttack] || b.featureWords[kTargetStagePlus] == 0) {
+    if (b.featureWords[kTargetStagePlus] == 0) { // (in a run too, but for a Boss Rush against one)
         return -1;
     }
     return static_cast<int>(b.featureWords[kTargetStagePlus]) - 1;
@@ -391,6 +440,10 @@ int TargetStage(const Board &b) {
 
 bool InScoreAttack(const Board &b) {
     return b.featureWords[kScoreAttack] != 0;
+}
+
+bool InBossRush(const Board &b) {
+    return Rushes(b);
 }
 
 bool Protected(const Board &b) {
@@ -489,10 +542,22 @@ Game MakeGame(const Facts &facts) {
         add(kInfTime, {"infinite_time", "Cheats", "Infinite time", "The stage's clock stands still.", 0, {}});
     }
 
+    if (facts.inStage && slugdebug::FactsOf(facts.makers)) {
+        const std::vector<recomp::FeatureInfo> rows = slugdebug::Rows(facts.makers);
+        g_debugAt = static_cast<int>(game.features.size());
+        game.features.insert(game.features.end(), rows.begin(), rows.end());
+    }
+
     if (facts.score && facts.inGame) {
         game.commands.push_back({"Game", "Score attack",
             "Get the highest score you can on one credit. For one player, from Mission 1, with the arcade's difficulty "
             "and 3 lives. No continues, cheats or rewind. Your best scores are kept. This leaves the game you're in."});
+        game.commands.push_back({"Game", SLUG_RUN_TITLE, SLUG_RUN_WORDS});
+        // The Boss Rush's own page (slugattack::Kind: all, then one a mission)
+        game.commands.push_back({SLUG_RUSH_TITLE, SLUG_RUSH_ALL, SLUG_RUSH_WORDS});
+        for (const std::string &boss : facts.bosses) {
+            game.commands.push_back({SLUG_RUSH_TITLE, boss, SLUG_RUSH_ONE_WORDS});
+        }
         game.command = OnCommand;
         game.readout = OnReadout;
     }

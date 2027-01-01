@@ -73,11 +73,15 @@ public:
     std::function<void(bool again)> follow; // The window made right for Wanted(), and LoadInto called
     std::function<void(int value)> chosen;  // The Shader row's value, for the host's own list of features
     std::string problem;                    // To be said to the player ("" when all is well); the host clears it
+    std::function<void()> addBorder;        // On a phone: lets the player choose a picture for it
     Border *border = nullptr;               // The host's, for its row (the last of the Display page's)
 
     // What draws the shaders: Vulkan, unless the player says OpenGL or it couldn't (then OpenGL, till the row or the
     // shaders change)
     bool Vulkan() const {
+#if defined(__ANDROID__) || defined(__APPLE__)
+        if (!hdr.Use()) return false; // (only for HDR there: elsewhere OpenGL draws them)
+#endif
         return driver_ != 2 && noVulkan_.empty() &&
             std::none_of(layers_.begin(), layers_.end(),
                 [&](const Layer &layer) { return layer.on && notByVulkan_.count(layer.id); });
@@ -338,11 +342,12 @@ public:
         }
         mc.features.resize(featuresAt_);
         mc.commands.erase(std::remove_if(mc.commands.begin(), mc.commands.end(),
-                              [](const recomp::MenuCommand &c) { return IsShaderPage(c.category); }),
+                              [](const recomp::MenuCommand &c) { return IsShaderPage(c.category) || c.title == kAddBorder; }),
             mc.commands.end());
         commandsAt_ = mc.commands.size();
         rows_.clear();
         does_.clear();
+        const bool phone = getenv("SLUG_PHONE") != nullptr; // (OpenGL draws the shaders there, Vulkan with HDR: shared/slug_phone.h)
         const auto command = [&](const char *page, std::string title, std::string description, Do what, int n = 0) {
             mc.commands.push_back({page, std::move(title), std::move(description)});
             does_.push_back({what, n});
@@ -358,11 +363,18 @@ public:
             }
             feature(recomp::layout::kDisplay, "Border", border->Description(), border->Choices(), kBorder);
         }
+        if (phone && addBorder) {
+            command(recomp::layout::kDisplay, kAddBorder,
+                "Choose a picture (png or jpg) from your phone. It's in Border the next time you open this menu.",
+                Do::AddBorder);
+        }
         if (opening && !hdr.On()) {
             hdr.Ask();
         }
-        feature(recomp::layout::kDisplay, "HDR", hdr.Description(), Hdr::Choices(), kHdr);
-        if (enabled_ && std::any_of(layers_.begin(), layers_.end(), [](const Layer &l) { return l.on; })) {
+        if (!phone || hdr.CanChoose()) {
+            feature(recomp::layout::kDisplay, "HDR", hdr.Description(), Hdr::Choices(), kHdr);
+        }
+        if (!phone && enabled_ && std::any_of(layers_.begin(), layers_.end(), [](const Layer &l) { return l.on; })) {
             const recomp::FeatureInfo f = SlugShaderDriver();
             feature(recomp::layout::kDisplay, f.title,
                 f.description +
@@ -372,6 +384,9 @@ public:
         for (int i = 0; i < Hdr::kRows && hdr.Use(); i++) {
             const Hdr::Row &row = Hdr::RowOf(i);
             feature(kHdrPage, row.title, row.description, row.choices, kHdrRows - i);
+        }
+        if (phone) {
+            return;
         }
         // The list
         for (size_t i = 0; i < layers_.size(); i++) {
@@ -383,11 +398,12 @@ public:
                             : !why.empty() && enabled_ ? " (left out)"
                                                        : ""),
                 (why.empty() || !layer.on ? std::string() : why + ". ") + Where(layer) + Cost(layer) +
-                    "Press for its settings, its place in the list, or to remove it.",
+                    recomp::i18n::Tr("Press for its settings, its place in the list, or to remove it."),
                 Do::Layer, static_cast<int>(i));
         }
         if (layers_.size() < kMostShaders) {
             command(kShaderList, layers_.empty() ? "Choose a shader" : "Add a shader",
+                phone ? recomp::i18n::Tr(kPhoneChoose) :
                 "The ones that come with the game, and any RetroArch preset (.slangp) in your shaders folder: " +
                     recomp::shaders::Utf8(shared_) +
                     (more_.empty() ? std::string(". The launcher can add one more folder, such as RetroArch's.")
@@ -442,7 +458,7 @@ public:
             const std::string why = ProblemOf(layer);
             feature(page, NameOf(layer.id),
                 (why.empty() ? std::string() : why + ". ") + Where(layer) + Cost(layer) +
-                    "Off leaves it out and keeps its settings.",
+                    recomp::i18n::Tr("Off leaves it out and keeps its settings."),
                 {}, kOn);
             if (editing_ + 1 < layers_.size()) {
                 feature(page, "Size for the next one",
@@ -523,6 +539,9 @@ public:
         case Do::Save:
             SaveMine();
             break;
+        case Do::AddBorder:
+            addBorder();
+            break;
         case Do::Look:
             Look(true);
             Note("The shaders were read again.");
@@ -556,7 +575,12 @@ private:
         std::string title, id;
         std::filesystem::path path;
     };
-    enum class Do { Layer, Add, Another, Up, Down, Remove, Reset, Save, Look, Place };
+    enum class Do { Layer, Add, Another, Up, Down, Remove, Reset, Save, Look, Place, AddBorder };
+    static constexpr const char *kAddBorder = "Add a border";
+    static constexpr const char *kPhoneChoose =
+        "The ones that come with the game, and any RetroArch preset (.slangp) you added in the app's settings, under "
+        "Display, Advanced. Each shader is given the picture the one before it drew. Pixel smoothers (xBRZ, ScaleFX) go first, "
+        "monitors last.";
 
     // rows_: these, or a setting's number
     enum {
@@ -776,6 +800,7 @@ private:
         for (const port::Shading::Link &link : shading ? shading->Links() : std::vector<port::Shading::Link>()) {
             if (link.key == KeyOf(layer) && link.chain && link.milliseconds > 0) {
                 std::snprintf(text, sizeof text,
+                    getenv("SLUG_PHONE") ? recomp::i18n::Tr("On this phone it takes about %.1f of the %.1f ms there are for each picture. ") :
                     "On this computer it takes about %.1f of the %.1f ms there are for each picture. ",
                     link.milliseconds, 1000.0 / shading->framesPerSecond);
             }
@@ -788,6 +813,11 @@ private:
         namespace fs = std::filesystem;
         const int number = Number(id);
         if (number != kYourOwnShader) {
+#ifdef MS6_HALF_SIZE // 6 draws its soldiers at half the size of its picture: these two are made for that
+            if (id == "xbrz" || id == "scalefx") {
+                return recomp::shaders::Utf8(BuiltInShaders() / "slug" / ("6-" + id + ".slangp"));
+            }
+#endif
             return recomp::shaders::Utf8(BuiltInShaders() / kSlugShaders[number].file);
         }
         std::string name = id.substr(4);
@@ -797,7 +827,9 @@ private:
             if (!found.empty()) {
                 return recomp::shaders::Utf8(found.front().file);
             }
-            why = recomp::i18n::TrFormat("there is no .slangp preset in {}", {recomp::shaders::Utf8(shared_)});
+            why = getenv("SLUG_PHONE")
+                ? recomp::i18n::Tr("you haven't added a preset yet. Do it in the app's settings, under Display, Advanced")
+                : recomp::i18n::TrFormat("there is no .slangp preset in {}", {recomp::shaders::Utf8(shared_)});
             return "";
         }
         if (name.rfind("more:", 0) == 0) {
@@ -918,7 +950,7 @@ private:
         case kEvery:
             return every_;
         case kHdr:
-            return hdr.On() && hdr.CanChoose();
+            return hdr.CanChoose() ? hdr.Mode() : 0;
         case kDriver:
             return driver_;
         case kOn:
@@ -980,7 +1012,10 @@ private:
         }
         if (row == kHdr) {
             if (hdr.CanChoose()) {
-                hdr.Choose(v != 0);
+                hdr.Choose(v);
+                if (port::Shading *shading = open()) {
+                    shading->SetLook(hdr.look);
+                }
                 Follow();
                 Note(v && !hdr.Use() ? hdr.Description() : "");
             }

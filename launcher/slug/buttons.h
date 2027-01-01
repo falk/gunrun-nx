@@ -5,6 +5,7 @@
 #pragma once
 #include "../port/bindings.h"
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace slug {
@@ -61,7 +62,28 @@ inline const BindTable &SharedTable() {
         for (const Extra &extra : Extras())
             all.push_back(Move(extra.action, extra.marked, extra.one, extra.two, extra.pad));
         const BindTable &four = port::MakeBoundTable(2, "Shoot|Jump|Grenade|D").table;
-        for (int i = recomp::ActionNamed(four, "coin") + 1; i < four.count; i++) all.push_back(four.actions[i]);
+        for (int i = recomp::ActionNamed(four, "coin") + 1; i < four.count; i++) {
+            all.push_back(four.actions[i]);
+            const std::string name = four.actions[i].name;
+            if (name == "rewind") all.back().title = "Rewind (hold), if on under Training  (not in XX)";
+            if (name == "fast_forward") all.back().title = "Fast forward (hold), if on under Training";
+            if (name == "point_back") all.back().title = "Back to the practice point, if on under Training  (not in XX)";
+            if (name == "point_set") all.back().title = "Set the practice point, if on under Training  (not in XX)";
+            if (name == "point_replay") all.back().title = "Replay the last attempt, if on under Training  (not in XX)";
+            if (name == "rapid") all.back().title = "Rapid shot (hold)  (1 to 5 and X)";
+            if (name == "state_save") all.back().title = "Save state  (not in XX)";
+            if (name == "state_load") all.back().title = "Load state  (not in XX)";
+            if (name == "state_slot_prev") all.back().title = "Save-state slot before  (not in XX)";
+            if (name == "state_slot_next") all.back().title = "Save-state slot after  (not in XX)";
+            if (name == "slower") all.back().title = "Slower  (3, 4 and 5)";
+            if (name == "faster") all.back().title = "Faster  (3, 4 and 5)";
+            if (name == "run_record") all.back().title = "Record a run, with Shift: play it  (not in XX)";
+            if (name == "screenshot") all.back().title = "Screenshot, with Alt: video";
+            if (name == "test") all.back().title = "Test button  (not in XX)";
+            if (name == "service") all.back().title = "Service button  (not in XX)";
+            if (name == "debug_menu") all.back().title = "Debug menu, if on under Training  (not in 1)";
+            if (name == "quit") all.back().title = "Quit to launcher  (not in XX)";
+        }
     }
     static const BindTable table = {all.data(), static_cast<int>(all.size()), 2};
     return table;
@@ -75,8 +97,11 @@ inline BindTable OwnTable(bool xx) {
         for (const Extra &extra : Extras())
             if (const char *name = xx ? extra.xx : extra.six) all.push_back(Move(name, extra.title, extra.one, extra.two, extra.pad));
         // 6 has some of the tools. Its shoulders are moves, so two of them are elsewhere.
-        for (const char *tool : {"point_back", "point_set", "point_replay", "fast_forward"})
-            if (!xx) all.push_back(Common(tool));
+        for (const char *tool : {"rewind", "point_back", "point_set", "point_replay", "fast_forward", "state_save", "state_load",
+                 "state_slot_prev", "state_slot_next", "pause", "step", "run_record", "screenshot", "test", "service", "debug_menu", "quit"}) {
+            const std::string name = tool; // (XX has five of them)
+            if (!xx || name == "fast_forward" || name == "pause" || name == "step" || name == "screenshot" || name == "debug_menu") all.push_back(Common(tool));
+        }
         for (BindAction &one : all)
             for (recomp::PadInput &pad : one.pad) {
                 if (!std::strcmp(one.name, "point_back")) pad = Pad(SDL_GAMEPAD_BUTTON_LEFT_STICK);

@@ -48,6 +48,10 @@ struct FileCheck {
     // The game's own file is there, so it stays in the list and is remembered. Empty: anything else
     std::string missing;
     bool carries = false;  // it holds the shared file's content itself, so it doesn't need that one
+    // Optional, for a file that is there and not usable: why, short, for a list of games ("mslug3.zip has no 256-c1.c1"),
+    // every wrong or missing file for the log (whole lines), and how many of the game's files it does have
+    std::string why, log;
+    size_t matched = 0;
     bool usable() const { return result != Result::NotUsable; }
 };
 
@@ -316,6 +320,8 @@ struct Description {
     // collection of such files gives it), tried in turn with `check`. Asked for that folder and for each folder in it
     // (folders.h, FoldersWithin), so the sets may be sorted into folders of their own.
     std::function<std::vector<std::filesystem::path>(const std::filesystem::path &folder)> candidates;
+    // Optional: what a search says of this game if the folder has none of those ("no mslug3.zip in this folder")
+    const char *file_absent = nullptr;
 
     // The game's arguments
     std::function<std::vector<std::string>(const Launch &launch)> arguments;
@@ -405,6 +411,8 @@ struct CollectionGame {
     // stands), or nullptr: not said. When the games name both, the Games page and the Library's Filter & Sort have a
     // choice of which to list, as for the hardware. (Last, as genre: `c.games.back().orientation = "Tate"`.)
     const char *orientation = nullptr;
+    // What the game is, in a sentence or two, for Big Picture; nullptr: nothing is said
+    const char *blurb = nullptr;
 };
 
 // A choice of a multi-game mode's: a row of its card on the Multi game page, kept in launcher.ini under
@@ -501,6 +509,10 @@ struct Collection {
     const char *bindings_note = ""; // a line under the buttons
     // A game's settings.ini, once at the start of the launcher: older ones are put right here. true: it was changed
     bool (*settle)(const std::string &id, recomp::Ini &settings) = nullptr;
+    // Optional: the id of the game an archive has every file of, whatever it is called, or "" (only its list is read)
+    std::string (*which_game)(const std::filesystem::path &file) = nullptr;
+    // Optional: the name of the log every search and every chosen file writes anew in the player's folder
+    const char *file_log = nullptr;
     // A file several games need besides their own (neogeo.zip). It lies beside a game's file or in the roms folder beside
     // the launcher. FileCheck::missing is set for a game that has only this one missing.
     struct SharedFile {

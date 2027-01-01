@@ -1,5 +1,5 @@
 // Cheats > Call the Slug. The game has a function of its own for this that nothing in it calls any more (0x822A4AA8): it
-// picks a player who is playing and lets an empty Slug fall in from above him. Ours is only the button: Back, let go
+// picks a player who is playing and lets an empty Slug fall in from above him. Ours is only the button: R3 or the keyboard's Back, let go
 // again (with Start it is the menu's). Off: this file does nothing.
 #include <cstdint>
 #include <cstring>
@@ -14,7 +14,7 @@
 
 #include "metalslugxx_attack.h"
 
-REXCVAR_DEFINE_BOOL(call_vehicle, false, "Options", "Call the Slug: Back brings one in");
+REXCVAR_DEFINE_BOOL(call_vehicle, false, "Options", "Call the Slug: R3 or Backspace brings one in");
 
 extern "C" REX_FUNC(sub_822A4AA8);
 extern "C" REX_FUNC(sub_8220DB48);  // which piece of ground is at a place (metalslugxx_reach.cpp)
@@ -71,14 +71,14 @@ bool Fits(const PPCContext& ctx, uint8_t* base) {
   return fits;
 }
 
-bool Asked() {  // Back was let go, and Start was not held with it
+bool Asked() {  // the right stick's click, or the keyboard's Back, was let go, and Start was not held with it
   static bool was = false, menu = false;
   bool back = false, start = false;
   auto* input = static_cast<rex::input::InputSystem*>(rex::system::kernel_state()->emulator()->input_system());
   for (uint32_t user = 0; input && !rex::options::away && user < 2; ++user) {
     rex::input::X_INPUT_STATE s{};
     if (input->GetState(user, &s) != 0) continue;
-    back |= (s.gamepad.buttons & 0x20) != 0;
+    back |= (s.gamepad.buttons & 0xA0) != 0;
     start |= (s.gamepad.buttons & 0x10) != 0;
   }
   if (back && !was) menu = false;

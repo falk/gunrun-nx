@@ -31,7 +31,8 @@ public:
     void OutputSize(int &width, int &height) const;
     // A picture laid over the screen by the next present and each after it (32 bits a pixel, red in the low byte, its
     // alpha as how much of it shows), over the same rectangle; none: no picture
-    void SetOverlay(const uint32_t *pixels, int width, int height);
+    // (from, to: the rows that are new since the last one; none: all)
+    void SetOverlay(const uint32_t *pixels, int width, int height, int from = 0, int to = -1);
     // A picture laid over the whole window by each present after this (the touch controls: port/touch.h), stretched
     // to it, over the picture and its overlay; as SetOverlay's pixels. None: none. `sharp`: its pixels drawn as
     // squares (a whole fraction of the window's size), not smoothed
@@ -178,7 +179,8 @@ private:
     void BackdropPass(SDL_GPUCommandBuffer *cmd, SDL_GPURenderPass *pass, SDL_GPUTexture *target, SDL_GPUTexture *from, float stepX,
                       float stepY, float bright, const float *map);
     // A texture of these pixels, made again at another size, uploaded
-    void Upload(SDL_GPUTexture *&texture, int &haveW, int &haveH, const uint32_t *pixels, int width, int height);
+    void Upload(SDL_GPUTexture *&texture, int &haveW, int &haveH, const uint32_t *pixels, int width, int height, int from = 0,
+                int to = -1);
     SDL_GPUGraphicsPipeline *m_picturePipeline = nullptr, *m_overlayPipeline = nullptr;
     SDL_GPUShader *m_pictureShader = nullptr, *m_overlayShader = nullptr, *m_screenShader = nullptr;
     bool Claim(SDL_Window *window);

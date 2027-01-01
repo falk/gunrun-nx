@@ -21,6 +21,7 @@
 #include <rex/logging.h>
 #include <rex/options.h>
 #include <rex/ui/shades.h>
+#include <rex/ui/slug_shade_library.h>
 #include <rex/ui/vulkan/hdr.h>
 #include <rex/ui/vulkan/instance.h>
 #include <rex/ui/vulkan/util.h>
@@ -108,10 +109,16 @@ void* Symbol(void* library, const char* name) { return reinterpret_cast<void*>(G
 #else
 #ifdef __APPLE__
 constexpr char kLibrary[] = "librashader.dylib";
+#elif defined(__ANDROID__)
+constexpr char kLibrary[] = "liblibrashader.so";
 #else
 constexpr char kLibrary[] = "librashader.so";
 #endif
 void* Load() {
+#ifdef __ANDROID__
+  const std::filesystem::path exe = "/";  // (one of the app's own libraries: found by its name)
+  void* library = dlopen(kLibrary, RTLD_NOW | RTLD_LOCAL);
+#else
 #ifdef __APPLE__
   const auto exe = rex::filesystem::GetExecutablePath();
 #else
@@ -119,6 +126,7 @@ void* Load() {
   const auto exe = std::filesystem::read_symlink("/proc/self/exe", none);
 #endif
   void* library = dlopen((exe.parent_path() / kLibrary).c_str(), RTLD_NOW | RTLD_LOCAL);
+#endif
   if (!library) {
     const char* why = dlerror();  // (an older system than it was made for, as a rule)
     REXLOG_ERROR("shader: {}", why ? why : "?");
@@ -197,9 +205,13 @@ namespace rex::ui {
 bool ShadesAvailable(std::string& why) {
   if (vulkan::Open()) return true;
 #ifdef _WIN32
-  why = "librashader.dll is missing beside the game";
+  wchar_t exe[MAX_PATH] = L"";
+  GetModuleFileNameW(nullptr, exe, MAX_PATH);
+  why = slug::WhyNoShaderLibrary((std::filesystem::path(exe).parent_path() / L"").wstring());
 #elif defined(__APPLE__)
   why = "Shaders need a newer macOS than this one, or librashader.dylib is missing beside the game.";
+#elif defined(__ANDROID__)
+  why = "This phone can't load the shader library.";
 #else
   why = "Shaders need a newer Linux than this one, or librashader.so is missing beside the game.";
 #endif
@@ -504,23 +516,24 @@ VkDescriptorSet VulkanShade::Draw(VkCommandBuffer list, VkImage guest, uint32_t 
   Impl& s = *impl_;
   s.Clear(completed);
   s.Follow(submission);
-  // Only while the game's scene is shown: the menus are drawn in fine lines the scene's pixels cannot hold.
-  if (!s.Any() || !rex::options::scene || !width || !height || guest_height != 720) return VK_NULL_HANDLE;
+  if (!s.Any() || !width || !height || guest_height != 720) return VK_NULL_HANDLE;
   const Library* l = Open();
-  const uint32_t w = guest_width / 3, h = guest_height / 3;
+  // The scene is drawn three times as large. The menus are drawn in finer lines: 360 of them, each out of two
+  const bool scene = rex::options::scene;
+  const uint32_t part = scene ? 3 : 2, w = guest_width / part, h = guest_height / part;
   if (!s.Make(s.small, w, h, VK_IMAGE_USAGE_TRANSFER_DST_BIT, submission) ||
       !s.Make(s.large, width, height, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, submission)) return VK_NULL_HANDLE;
-  // The game's own pixels: the scene is drawn three times as large; the middle one of each three. 1280 wide they begin at column 1,
+  // The scene's own pixels: the middle one of each three. 1280 wide they begin at column 1,
   // its middle 1152 (16:10) at column 0.
   s.Turn(list, guest, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
   s.Turn(list, s.small, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, false);
-  const int32_t left = guest_width % 3 ? 1 : 0;
+  const int32_t left = scene && guest_width % 3 ? 1 : 0;
   VkImageBlit pick{};
   pick.srcSubresource = pick.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
   pick.srcOffsets[0] = {left, 0, 0};
-  pick.srcOffsets[1] = {left + int32_t(w) * 3, int32_t(h) * 3, 1};
+  pick.srcOffsets[1] = {left + int32_t(w * part), int32_t(h * part), 1};
   pick.dstOffsets[1] = {int32_t(w), int32_t(h), 1};
-  s.dfn.vkCmdBlitImage(list, guest, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s.small.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &pick, VK_FILTER_NEAREST);
+  s.dfn.vkCmdBlitImage(list, guest, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s.small.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &pick, scene ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
   s.Turn(list, guest, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
   s.Turn(list, s.small, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
   // the shaders

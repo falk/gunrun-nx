@@ -18,6 +18,8 @@ namespace neogecomp::runngun {
 struct Facts {
     // Stage names in order (shown under Start at stage after "Off", 0-based)
     std::vector<std::string> stages;
+    // Each stage's boss by name, for a Boss Rush against one
+    std::vector<std::string> bosses;
     // Called when the board starts (puts the game's hooks on its 68000, e.g. stage selection)
     void (*start)(Board &b) = nullptr;
     // Stage currently played (0 = first), or -1 when not in a stage
@@ -56,6 +58,8 @@ struct Facts {
     // Hit boxes (all kinds the game reports, with bitmask `boxKinds` of 1u << HitBox::Kind)
     void (*boxes)(const Board &b, std::vector<HitBox> &out) = nullptr;
     unsigned boxKinds = 0;
+    // The Debug page: which game's switches (slug_debug.h), or 0
+    char makers = 0;
     // Score attack: player 1's score as shown on screen (decimal)
     uint32_t (*score)(const Board &b) = nullptr;
 };

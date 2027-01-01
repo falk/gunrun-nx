@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the app says while a game runs, on top of strings.xml -->
+<resources>
+    <string name="rewind">REWIND</string>
+    <string name="fast_forward">FAST</string>
+    <string name="point_set">SET POINT</string>
+    <string name="point_back">GO BACK</string>
+    <string name="step">1 FRAME</string>
+    <string name="resume">RESUME</string>
+    <string name="media_where">Your screenshots are in Pictures/GunRun, your videos in Movies/GunRun.</string>
+    <string name="border_added">The picture is in the menu now: Display, Border.</string>
+    <string name="border_not_added">This picture could not be copied.</string>
+</resources>

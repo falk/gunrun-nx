@@ -11,14 +11,16 @@
         "and hands you the controls when it ends. You can change these buttons on the launcher's Controllers page.",
         0, {}},
     {"rewind", "Training mode", "Rewind",
-        "Hold R or the left trigger to run the game backwards, up to about a minute. Let go and you play on from "
+        "Hold R or the left trigger to run the game backwards, up to 90 seconds. Let go and you play on from "
         "there.",
         0, {}},
     {"rewind_countdown", "Training mode", "Countdown after rewind",
         "Gives you a countdown to get ready when you let go of rewind. Off goes straight back to the game.", 0,
         {"Off", "1 second", "3 seconds", "5 seconds"}},
     {"fast_forward", "Training mode", "Fast forward",
-        "Hold Tab or the right trigger to speed through a part you want to skip. The sound is off while you do.", 0,
+        "Hold Tab or the right trigger to speed through a part you want to skip.", 0,
         {}},
+    {"fast_forward_speed", "Training mode", SLUG_FAST_SPEED, SLUG_FAST_SPEED_WORDS, 0, {"6x", "2x", "3x", "4x", "8x"}},
+    {"fast_forward_sound", "Training mode", SLUG_FAST_SOUND_BACK, SLUG_FAST_SOUND_BACK_WORDS, 0, {}},
     {"input_display", "Training mode", "Input display",
         "Shows the stick and the buttons you're pressing in the corner of the picture.", 0, {}},

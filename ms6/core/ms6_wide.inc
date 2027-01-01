@@ -100,11 +100,14 @@ u32 clockNow, patchedAt, patchedWas;
 struct RowEnd { bool any; int col; u32 slot; Vtx q[4]; };
 struct LayerEnds { int layer, width, height; bool loops; u32 map; RowEnd row[2][8]; } ends;
 
+static int grassTurn;	// which of its 8 pictures stage 0's front grass shows
 static void keepPicture(Sh4Context *ctx)	// 8C011D4C: a texture is sent to video memory
 {
 	const u32 slot = ctx->r[4];
 	if (rd32(rd32(0x8C365440) + 40) != 0x8C406110 || slot >= 60 || ctx->r[7] != TILE_BYTES)
 		return;
+	if (slot >= 40 && ctx->r[5] >= 0x8C551300 && ctx->r[5] < 0x8C551300 + 64 * TILE_BYTES)
+		grassTurn = (ctx->r[5] - 0x8C551300) / (8 * TILE_BYTES);
 	const int stage = rd16(STAGE), id = (int)rd32(0x8C406AB4 + slot * 4);
 	startBeyond();
 	if (stage != pictureStage)
@@ -484,6 +487,9 @@ static void repeatStrip(u32 slot, const Vtx *q, float a, float b, int side)
 // margins can be hit. Each player weapon's code reads the limits through its own literal; only those literals are turned to two words
 // of our own. Enemies, enemy shots, camera and floors keep using the game's limits at 8CE93468/8CE9346C.
 constexpr u32 SHOT_LIMITS = 0x8C001000;	// unused, always zero in the game
+static const struct { u32 at; short x, w; } shotBoxes[] = {{0x8C23B7AC, -16, 32}, {0x8C23BA24, -8, 16}, {0x8C23D102, 16, 48}, {0x8C30D164, -48, 96},
+		{0x8C23ECD6, 32, 48}, {0x8C23B52C, -32, 64}, {0x8C23B534, -48, 96}, {0x8C23B558, -48, 80}, {0x8C23B568, -32, 64}, {0x8C23B7B4, -32, 64},
+		{0x8C23B840, -48, 72}, {0x8C23BA9E, -32, 64}, {0x8C30D16C, -16, 32}, {0x8C30D69C, -24, 48}};
 static void widenShots()
 {
 	static const u32 left[] = { 0x8C088BF4, 0x8C08D210, 0x8C08D3CC, 0x8C08D698, 0x8C08D9D4, 0x8C08DC64, 0x8C08E0B0, 0x8C08EE5C, 0x8C08F4C8,
@@ -501,10 +507,7 @@ static void widenShots()
 	// Slug shells, missiles, mines, grenades and some more go through the game's general "has left the screen" tests (8C068C20, 8C0690FC), which
 	// enemies use too. There the shot's own box (x, y, width, height: words) is made side() larger at both sides instead: each box is read by the
 	// player's shots alone. Mirrored shots turn the box round by -x - width, which keeps that. (A save made in the other wide shape has that one's boxes.)
-	static const struct { u32 at; short x, w; } boxes[] = {{0x8C23B7AC, -16, 32}, {0x8C23BA24, -8, 16}, {0x8C23D102, 16, 48}, {0x8C30D164, -48, 96},
-			{0x8C23ECD6, 32, 48}, {0x8C23B52C, -32, 64}, {0x8C23B534, -48, 96}, {0x8C23B558, -48, 80}, {0x8C23B568, -32, 64}, {0x8C23B7B4, -32, 64},
-			{0x8C23B840, -48, 72}, {0x8C23BA9E, -32, 64}, {0x8C30D16C, -16, 32}, {0x8C30D69C, -24, 48}};
-	for (const auto& b : boxes)
+	for (const auto& b : shotBoxes)
 		for (int was : { 0, 54, 32 })
 			if (was != side() && (short)rd16(b.at) == b.x - was && (short)rd16(b.at + 4) == b.w + 2 * was)
 			{
@@ -512,6 +515,41 @@ static void widenShots()
 				WriteMem16(b.at + 4, (u16)(b.w + 2 * side()));
 				break;
 			}
+}
+// Everything leaves at the wide edges: enemies and what they fire, items, prisoners, what can be shot. Two general tests (object, box) say
+// that something is outside and on its way out, and nearly all who ask delete it then; for them the box is made side() larger at both sides.
+// What comes in is not touched by that. EDGE_KEPT: calls (as return addresses) that do something else with the answer, as whether something may appear
+// or when a flyer comes back. The first time something asks it has the original's edge, so nothing made outside lives longer than it did.
+constexpr u32 LEAVE_BOX = SHOT_LIMITS + 16;
+static const u32 EDGE_KEPT[] = { 0x8C10CE64, 0x8C10CEAA, 0x8C10CFFE, 0x8C11C1C6, 0x8C1219AC, 0x8C120794 };
+static void leftScreen(Sh4Context *ctx)
+{
+	static std::unordered_map<u32, u32> asked;	// object: when it asked last
+	static u32 last, since;
+	const u32 o = ctx->r[4], box = ctx->r[5];
+	if (clockNow - last > 2)	// (a state was loaded or a stage begins: they may have asked before)
+	{
+		asked.clear();
+		since = clockNow;
+	}
+	last = clockNow;
+	const auto was = asked.find(o);
+	const bool first = clockNow - since > 2 && (was == asked.end() || clockNow - was->second > 2);
+	asked[o] = clockNow;
+	const auto same = [](u32 a) { return [a](const auto& b) { return b.at == a; }; };
+	const bool wide = !first && std::find(std::begin(EDGE_KEPT), std::end(EDGE_KEPT), ctx->pr) == std::end(EDGE_KEPT)
+			&& std::none_of(std::begin(shotBoxes), std::end(shotBoxes), same(box));
+	static const char *const log = getenv("MS6_EDGELOG"), *const off = getenv("MS6_EDGE");	// tests; MS6_EDGE=0: as in the original
+	if (log)
+		printf("ASK %u obj %X from %X step %X x %d y %d first %d wide %d\n", clockNow, o, ctx->pr, rd32(o + 8), (s16)(rd32(rd32(o + 0x88) + 20) >> 16) - (s16)rd16(0x8C3F56B2),
+			(s16)(rd32(rd32(o + 0x88) + 24) >> 16) - (s16)rd16(0x8C3F56B6), first, wide);
+	if (!wide || (off && *off == '0'))
+		return;
+	WriteMem16(LEAVE_BOX, (u16)(rd16(box) - side()));
+	WriteMem16(LEAVE_BOX + 2, rd16(box + 2));
+	WriteMem16(LEAVE_BOX + 4, (u16)(rd16(box + 4) + 2 * side()));
+	WriteMem16(LEAVE_BOX + 6, rd16(box + 6));
+	ctx->r[5] = LEAVE_BOX;
 }
 // --- Play width ---------------------------------------------------------------------------
 // "Full": players (on foot and in Slugs) walk to the wide edges. 8C073970 makes their walking box from an
@@ -881,6 +919,36 @@ static void bridgeOn(u32 slot, const Vtx *q, u32 cell)
 	else if (cell == 5)
 		put(256.f, 299.f, 256.f, 213.f, { 0, 0.1f, 255 }, { top(256.f) - 203.f, top(256.f) - 203.f, 255 }, { 35.3f, 0.1f, 255 }, { top(299.f) - 203.f, top(213.f) - 203.f, 255 }, 1.0004f);
 }
+// Stage 9's street stops along a slope the 4:3 camera climbs beside (y = 1448 - x / 4 from column 2720 to 3360, black above it): on the left the
+// walls go on past it, turned over there (from the tile of row 2 and, where that ends, of row 3)
+static void slopeOn(u32 slot, const Vtx *q, int col, int row)
+{
+	const float px = (q[2].x - q[0].x) / 256.f, py = (q[1].y - q[0].y) / 256.f, left = col * 256.f, top = row * 256.f;
+	if (px <= 0.f || py <= 0.f)
+		return;
+	const float from = std::max(left, 2720.f), kink = 2804.f, to = std::min({ left + 256.f, 3360.f, left - q[0].x / px });	// never over the 4:3 picture
+	for (int part = 0; part < (row == 2 ? 2 : 1); part++)
+	{
+		const float x[2] = { part ? std::max(from, kink) : from, part ? to : std::min(to, kink) };
+		if (x[1] <= x[0])
+			continue;
+		Vtx m[4];
+		for (int k = 0; k < 4; k++)
+		{
+			const float line = 1449.f - x[k / 2] / 4.f;
+			const float s = k & 1 ? (row == 2 ? line : 768.f) : row == 2 ? std::min(line + 20.f, 768.f) : std::max(line + 20.f, 768.f);	// its line in the street
+			const Vtx &a = q[k & 2], &b = q[(k & 2) + 1];
+			m[k] = q[k];
+			m[k].x = q[0].x + (x[k / 2] - left) * px;
+			m[k].y = q[0].y + (2.f * line - s - top) * py;
+			m[k].z = q[0].z * 1.0001f;
+			m[k].u = q[0].u + (q[2].u - q[0].u) * (x[k / 2] - left) / 256.f;
+			m[k].v = a.v + (b.v - a.v) * (s - top) / 256.f;
+		}
+		if (touchesMargin(m))
+			append(slot, m);
+	}
+}
 // The game's visibility test for one tile is over (quad: offset of its corners in the stack frame)
 static void tileTested(Sh4Context *ctx, u32 quad, bool ring5)
 {
@@ -933,6 +1001,8 @@ static void tileTested(Sh4Context *ctx, u32 quad, bool ring5)
 		}
 	if (loops)
 		return;
+	if (stage == 9 && layer == 0 && col >= 10 && col <= 13 && (row == 2 || (row == 3 && col == 10)) && q[0].x < 0.f)
+		slopeOn(slot, q, col, row);
 	bool made[2] = { false, false };	// this side's art beyond the end is drawn from our own pictures
 	int side = 0, index;
 	size_t next = 0;
@@ -992,6 +1062,8 @@ static void tileTested(Sh4Context *ctx, u32 quad, bool ring5)
 			}
 		if (!touchesMargin(m))
 			continue;
+		if (stage == 0 && layer == 2 && side == 0 && b->pics.size() == 8)
+			index += grassTurn;
 		const int s = spareFor(BEYOND_KEY + index), n = (int)rd32(LIST_COUNT);
 		if (s < 0)
 		{
@@ -1155,9 +1227,9 @@ static int idBeside(int s, int side, bool atStart)
 }
 // A layer's map can end in one row and go on in the next (the trees above the grass of stage 0), and the moving pieces can go on where the map ends
 // (the rocks of stage 17): is there a tile of the map or another moving piece beside this one?
-static bool goesOn(int layer, const Vtx *q, int side)
+static bool goesOn(int layer, const Vtx *q, int side, bool tiles = true)
 {
-	for (int n = std::min((int)rd32(LIST_COUNT), LIST_MAX) - 1; n >= 0; n--)
+	for (int n = tiles ? std::min((int)rd32(LIST_COUNT), LIST_MAX) - 1 : -1; n >= 0; n--)
 		if ((int)rd32(LIST_SLOT + n * 4) / 20 == layer && !(added[n] && beyondMap[n]))
 		{
 			Vtx v[4];
@@ -1217,8 +1289,9 @@ static void findAnimEdges()
 			else
 				again[againN++] = { s, 0, 0 };
 		}
-		if (!edge[layer].r && q[2].x >= 639.5f && q[2].x < MARGIN_R && !goesOn(layer, q, 1))
-		{	// no slot was free for the next one yet (the water of Mission 3's boss)
+		if (!edge[layer].r && q[2].x >= 639.5f && q[2].x < MARGIN_R && !goesOn(layer, q, 1, false))
+		{	// no slot was free for the next one yet (the water of Mission 3's boss), or it still waits left of the picture (the water of stage 13's
+			// tunnel: under it stands a tile of the map with other water, which is no next piece)
 			const int id = idBeside(s, 1, false), next = id < 0 ? -1 : spareFor(ANIM_KEY + id);
 			if (next >= 0)
 				again[againN++] = { s, 1, next + 1 };
@@ -1290,7 +1363,7 @@ static void animLoopLeft(Sh4Context *ctx)
 
 static const u32 HOOKS[] = { 0x8C012508, 0x8C05E940, 0x8C0794FE, 0x8C011D4C, 0x8C0C9BDC, 0x8C0CAC74, 0x8C0CB84C, 0x8C0CBF88, 0x8C0CC18C, 0x8C0CC1C6,
 		0x8C0D13A6, 0x8C0D1628, 0x8C0D164C, 0x8C0D19D8, 0x8C0D19EA, 0x8C0D1A24, 0x8C0D1A66, 0x8C05E740, 0x8C05E7A6, 0x8C05E836, 0x8C05E87C, 0x8C05E8A4, 0x8C05E8F2,
-		0x8C0CCE18, 0x8C0CCE66, 0x8C0CDAA4, 0x8C0CDAB8, 0x8C073970, 0x8C0664E0, 0x8C05E4D2, 0x8C076D60, 0x8C07713C, 0x8C0B2AA2, 0x8C0B2930, 0x8C0D4C7C };
+		0x8C0CCE18, 0x8C0CCE66, 0x8C0CDAA4, 0x8C0CDAB8, 0x8C073970, 0x8C0664E0, 0x8C05E4D2, 0x8C076D60, 0x8C07713C, 0x8C0B2AA2, 0x8C0B2930, 0x8C0D4C7C, 0x8C068C20, 0x8C0690FC };
 
 static void boxKind(Sh4Context *ctx, bool item);
 static void hook(u32 pc, Sh4Context *ctx)
@@ -1328,6 +1401,8 @@ static void hook(u32 pc, Sh4Context *ctx)
 			if (rd32(a) != ~1u)
 				WriteMem32(a, ~1u);	// as the map's other empty places
 		break;
+	case 0x8C068C20:
+	case 0x8C0690FC: if (fullArea) leftScreen(ctx); break;
 	case 0x8C0CAC74: tileTested(ctx, 152, true); break;
 	case 0x8C0CB84C:
 	case 0x8C0CBF88: tileTested(ctx, 144, false); break;

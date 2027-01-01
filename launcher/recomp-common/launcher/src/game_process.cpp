@@ -302,6 +302,12 @@ bool GameProcess::start(const std::filesystem::path& program, const std::vector<
             startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
         }
     }
+    // The front, handed over: Windows lets only the program in front, or one that it started, bring a window there. That is this program, not
+    // the game's, which another one starts. So a game that has its picture sets "ask", and is given the right then (SLUG_FRONT: their name)
+    const std::wstring front = L"Local\\GunRunFront" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
+    HANDLE ask = CreateEventW(nullptr, FALSE, FALSE, (front + L"ask").c_str());
+    HANDLE given = CreateEventW(nullptr, FALSE, FALSE, (front + L"given").c_str());
+    SetEnvironmentVariableW(L"SLUG_FRONT", front.c_str());
     PROCESS_INFORMATION process{};
     // (CREATE_NO_WINDOW: a game built as a console program would open an empty console window, and closing that ends the game)
     BOOL started = CreateProcessW(program.wstring().c_str(), line.data(), nullptr, nullptr, output != INVALID_HANDLE_VALUE, CREATE_NO_WINDOW,
@@ -311,13 +317,22 @@ bool GameProcess::start(const std::filesystem::path& program, const std::vector<
     }
     if (!started) {
         error = "The game could not be started (error " + std::to_string(GetLastError()) + ").";
+        CloseHandle(ask);
+        CloseHandle(given);
         return false;
     }
     CloseHandle(process.hThread);
     running_ = true;
     HANDLE handle = process.hProcess;
-    waiter_ = std::thread([this, handle] {
-        WaitForSingleObject(handle, INFINITE);
+    AllowSetForegroundWindow(process.dwProcessId);
+    waiter_ = std::thread([this, handle, ask, given] {
+        const HANDLE either[] = {handle, ask};
+        while (WaitForMultipleObjects(2, either, FALSE, INFINITE) == WAIT_OBJECT_0 + 1) {
+            AllowSetForegroundWindow(ASFW_ANY);
+            SetEvent(given);
+        }
+        CloseHandle(ask);
+        CloseHandle(given);
         DWORD code = 0;
         GetExitCodeProcess(handle, &code);
         CloseHandle(handle);

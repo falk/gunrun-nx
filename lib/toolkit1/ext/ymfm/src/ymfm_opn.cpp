@@ -2156,6 +2156,25 @@ void ym2610::update_prescale()
 
 
 //-------------------------------------------------
+//  add_at_levels - add channels to the sum, each
+//  at its own level (GunRun)
+//-------------------------------------------------
+
+template<class Engine>
+void ym2610::add_at_levels(Engine const &play, int32_t const *levels, int count, fm_engine::output_data &sum)
+{
+	for (int n = 0; n < count; n++)
+		if (levels[n] != 0)
+		{
+			fm_engine::output_data one;
+			play(one.clear(), n);
+			sum.data[0] += one.data[0] * levels[n] / 256;
+			sum.data[1] += one.data[1] * levels[n] / 256;
+		}
+}
+
+
+//-------------------------------------------------
 //  clock_fm_and_adpcm - clock FM and ADPCM state
 //-------------------------------------------------
 
@@ -2178,11 +2197,24 @@ void ym2610::clock_fm_and_adpcm()
 		m_eos_status = (m_eos_status & ~0xc0) | live_eos | (live_eos << 1);
 
 	// update the FM content; OPNB is 13-bit with no intermediate clipping
-	m_fm.output(m_last_fm.clear(), 1, 32767, m_fm_mask);
+	if (m_levels == nullptr)
+		m_fm.output(m_last_fm.clear(), 1, 32767, m_fm_mask);
+	else
+		add_at_levels([this](fm_engine::output_data &one, int n)
+		{
+			static uint8_t const s_channels[4] = { 1, 2, 4, 5 };
+			m_fm.output(one, 1, 32767, 1 << s_channels[n]);
+		}, m_levels, 4, m_last_fm.clear());
 
 	// mix in the ADPCM and clamp
-	m_adpcm_a.output(m_last_fm, 0x3f);
-	m_adpcm_b.output(m_last_fm, 1);
+	if (m_levels == nullptr)
+		m_adpcm_a.output(m_last_fm, 0x3f);
+	else
+		add_at_levels([this](fm_engine::output_data &one, int n) { m_adpcm_a.output(one, 1 << n); }, m_levels + 4, 6, m_last_fm);
+	if (m_levels == nullptr)
+		m_adpcm_b.output(m_last_fm, 1);
+	else
+		add_at_levels([this](fm_engine::output_data &one, int) { m_adpcm_b.output(one, 1); }, m_levels + 10, 1, m_last_fm);
 	m_last_fm.clamp16();
 }
 

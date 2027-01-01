@@ -14,9 +14,11 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <vector>
 #include "../../margin/select.h"
@@ -26,6 +28,8 @@ constexpr int kB = 48;           // margin pixels kept each side beyond the 320 
 constexpr int kS = kB + 8;       // And the picture's own 8 outside the 304 aperture
 constexpr int kL = 12;           // layers at most
 constexpr int kR = game.mapRows; // rows kept per column
+
+inline std::atomic<uint64_t> stamps{0}; // Never given twice, never put back
 
 struct Layer {
     int first = 0;     // first sprite of its ring of 32
@@ -53,6 +57,7 @@ struct Layer {
     int score = 0;                    // cells of its ring found in its map this frame
     int missed = 0;                   // frames since this ring was last locked
     int age = 0;                      // frames it has been locked since
+    uint64_t stamp = 0;               // A new one with every change of the lists below: the same number, the same lists
     std::vector<uint16_t> tile, attr; // The game's own cells, kept per column once shown
     std::vector<uint8_t> seen;
     std::vector<uint16_t> ntile, nattr; // A cell the game shows that is not the map's, until it has held long enough
@@ -82,6 +87,30 @@ struct Fill {
 };
 
 inline thread_local Fill fill;
+
+// All but the pixels, which every picture makes anew before it reads them; of a layer's lists only those that differ
+inline void copy(Fill &to, const Fill &from) {
+    for (int i = 0; i < kL; i++) {
+        Layer &a = to.L[i];
+        const Layer &b = from.L[i];
+        if (!b.stamp || a.stamp != b.stamp)
+            a = b;
+        else // (what stands before the lists is plain numbers)
+            std::memcpy(static_cast<void *>(&a), &b, reinterpret_cast<const char *>(&b.tile) - reinterpret_cast<const char *>(&b));
+    }
+    to.title = from.title;
+    to.panel = from.panel;
+    to.page = from.page;
+    to.select = from.select;
+    to.end = from.end;
+    to.objectsFirst = from.objectsFirst;
+    to.whole = from.whole;
+    to.n = from.n;
+    to.active = from.active;
+    to.dark[0] = from.dark[0];
+    to.dark[1] = from.dark[1];
+    std::memcpy(to.sway, from.sway, sizeof to.sway);
+}
 
 // Where the layers were in the last frames. With `fill`, all that finding them remembers from one frame to the next: a
 // view that starts in the middle of a game starts with both empty (ms3edge::drop in compose.h).

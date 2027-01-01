@@ -39,10 +39,15 @@ int slug_train_exit(int reset);   /* Not 0: the game ends with this code, and th
 int slug_train_wants_reset(void); /* Begin at the stage was chosen */
 void slug_train_save(FILE *);     /* The end of a save file: the tools' own words, when one that has any is on */
 void slug_train_load(FILE *);
-int slug_train_fast(void);      /* fast forward held: six times the pace */
+int slug_train_fast(void);      /* fast forward held: so many times the pace; else 0 */
 int slug_train_replaying(void); /* The practice point's attempt is shown again, not played */
 int slug_train_quiet(void);     /* No sound for this frame */
+/* Sound in fast forward and rewind: io has the frame's sound (ran: one was run), then what is to be heard, `room` at
+ * most; waiting: what the device still has (-1: there is none). Gives how much it is */
+size_t slug_train_sound(int16_t *io, size_t count, size_t room, int ran, long waiting);
+int slug_train_loud(void);      /* That is heard although slug_train_quiet() */
 int slug_train_stopped(void);   /* P / Frame advance */
+void slug_train_makers(void);   /* The Debug menu hotkey: as the row Open debug menu, or says why not */
 
 /* ---- what the window gives ---- */
 typedef struct {
@@ -70,10 +75,10 @@ const char *slug_train_option_choice(int, int);
 int slug_train_option_get(const char *name);
 void slug_train_option_set(const char *name, int value); /* Kept in the settings file */
 int slug_training_uses(uint32_t tool);                   /* The tool's option is on */
-/* The Controllers page's choice for tool 0..4 (rewind, point_back, point_set, fast_forward, point_replay): "" the usual
- */
+/* The Controllers page's choice for each of SLUG_BIND_NAMES (slug_buttons.h): "" the usual */
 const char *slug_bind(int tool, int pad, int player);
 
+void slug_train_say(const char *words); /* A note over the picture, at once */
 void slug_train_menu_closed(void); /* The pause menu closed: the Countdown after the menu, when chosen */
 
 #ifdef __cplusplus

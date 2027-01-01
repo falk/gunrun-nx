@@ -27,6 +27,7 @@ void NoAttackKept(Board &board) { board.featureWords[0] = 1; }
 #endif
 namespace recomp {
 extern int (*MenuLock)(const std::string &page, const std::string &title);
+extern const char *MenuLockedWords;
 }
 
 namespace slugattack {
@@ -46,11 +47,33 @@ int place = 0, chosen = 0, held = 0, shown = 0;
 
 long frames = 0; // The board's, since the run was asked for
 
+int kind = kScoreRun;
+bool timed = false;           // Against the clock: a Speedrun or Boss Rush
+int bosses = 0;               // Boss Rush: how many there are
+int only = 0;                 // ... or the mission of the one that is fought alone
+std::string boss;             // ... and his name
+int won = 0;                  // ... and frames since he was beaten
+constexpr bool kBarOn = true; // Boss Rush: the boss health bar is shown whatever its setting says
+slugtimer::Timer timer;
+uint64_t framesOut = 0; // The clock when he was out
+double rate = 60;
+std::string level, lives;
+
+std::string Time() { return slugtimer::Clock(timer.now.frames, rate); }
+
+bool Finished() { return timer.now.state == slugtimer::Timer::kStands; }
+
 void Log(const char *what) { // tests: SLUG_ATTACK_LOG=file
     static FILE *f = getenv("SLUG_ATTACK_LOG") ? fopen(getenv("SLUG_ATTACK_LOG"), "w") : nullptr;
     if (f) {
-        fprintf(f, "%ld %s, score %lu, place %d, %s\n", frames, what, static_cast<unsigned long>(score), place,
+        fprintf(f, "%ld %s, score %lu, place %d, %s", frames, what, static_cast<unsigned long>(score), place,
             fast ? "optimized" : "arcade");
+        if (timed)
+            fprintf(f, ", %s %s, %llu frames, %d continues", Finished() ? "finished" : "not finished", Time().c_str(),
+                static_cast<unsigned long long>(timer.now.frames), timer.now.continues);
+        if (only) fprintf(f, ", %s", boss.c_str());
+        else if (kind == kBossRush) fprintf(f, ", %d of %d bosses", timer.now.bosses, bosses);
+        fprintf(f, "\n");
         fflush(f);
     }
 }
@@ -149,8 +172,21 @@ int Locked(const std::string &page, const std::string &title) {
     if (page == recomp::layout::kTraining) {
         return is({"Practice point", "Rewind", "Fast forward", SLUG_MISSION, SLUG_PART}) ? 0 : -2;
     }
+    if (page == "Debug") {
+        return 0;
+    }
     if (page == "Hit boxes") {
         return title == "Show hit boxes" ? 0 : -2;
+    }
+    if (kind == kBossRush && kBarOn && title == "Boss health bar") {
+        return 1; // On
+    }
+    if (timed) { // The player's own, as they were when the run began
+        return is({"Difficulty", "Lives", "Time limit", "Continues", "Continue", "Free play", "Machine", "System mode", "Speed",
+                   "Slowdown", "Preset", "Screen shape", "Play area", "Version", "Save state", "Load state", recomp::layout::kTestMenu,
+                   "Reset all options"})
+            ? -2
+            : -1;
     }
     if (is({"Difficulty", "Lives", "Time limit"})) {
         return 0; // The arcade's: 4, 3, 60
@@ -188,23 +224,44 @@ const std::string &Dips() {
 }
 } // namespace
 
-void Begin(const std::string &where) {
+void Begin(const std::string &where, int which, const std::string &name) {
+    static const char *const locked[] = {
+        "Locked during Score attack.", "Locked during a Speedrun.", "Locked during a Boss Rush."};
     folder = where;
+    kind = std::min(which, static_cast<int>(kBossRush));
+    only = which - kind;
+    boss = name;
+    timed = kind != kScoreRun;
+    timer = {};
+    recomp::MenuLockedWords = locked[kind];
     state = kRun;
     seen = fast = rapid = vulcan = false;
     soldier = "Marco"; // 1 has no select
     score = 0;
     frames = 0;
-    away = place = 0;
-    table = Table();
+    away = place = won = 0;
+    table = timed ? std::vector<Score>() : Table();
     said.clear();
     static const bool once = (atexit(Leave), true); // The game closed in the middle of a run
     (void)once;
 }
 
+static void Open() { // The box
+    state = kBox;
+    chosen = shown = 0;
+    Log("box");
+    held = ~0; // What is down as it opens is no answer
+}
+
 bool Step(int player1, int mode, bool game, uint32_t points, bool processor) {
     frames++;
     if (state != kRun) {
+        return state == kBox;
+    }
+    if (only && Finished()) { // The one boss is beaten: the box, once he has blown up, and no next mission
+        if (++won > 4 * rate) {
+            Open();
+        }
         return state == kBox;
     }
     if (game && player1 == 1) {
@@ -220,25 +277,34 @@ bool Step(int player1, int mode, bool game, uint32_t points, bool processor) {
     if (!seen) {
         return false;
     }
+    if (timed && player1 == 2) { // He may go on
+        away = 0;
+        return false;
+    }
     // At the CONTINUE count, or back at the title: over. Out, but still in the game: its ending goes on, or GAME OVER
     if (!away) {
         away = 1;
+        framesOut = timer.now.frames;
         Log(player1 == 2 ? "at the CONTINUE count" : "out");
     }
     if ((player1 != 2 && mode == 2) || ++away < kAway) {
         return false;
     }
-    Keep();
-    state = kBox;
-    chosen = shown = 0;
-    Log("box");
-    held = ~0; // What is down as it opens is no answer
+    if (!timed) {
+        Keep();
+    }
+    if (!Finished()) {
+        timer.now.frames = framesOut;
+    }
+    Open();
     return true;
 }
 
 void Leave() {
     if (state == kRun && seen) {
-        Keep();
+        if (!timed) {
+            Keep();
+        }
         Log("left");
     }
     state = kOff;
@@ -249,13 +315,74 @@ void Drop() {
     return;
 #endif
     if (state == kRun) {
-        Say("SCORE ATTACK IS OVER: A SAVE WAS LOADED");
+        static const char *const over[] = {"SCORE ATTACK IS OVER: A SAVE WAS LOADED",
+            "THE SPEEDRUN IS OVER: A SAVE WAS LOADED", "THE BOSS RUSH IS OVER: A SAVE WAS LOADED"};
+        Say(over[kind]);
         Log("a save was loaded");
     }
     state = kOff;
 }
 
 void Soldier(const char *name) { soldier = name; }
+
+void Time(uint64_t frame, const slugtimer::Look &look, double itsRate) {
+    if (state != kRun || kind != kSpeedrun) {
+        return;
+    }
+    const slugtimer::Timer::Run was = timer.now;
+    rate = itsRate;
+    timer.Step(frame, look);
+    if (was.state != timer.now.state) {
+        Log(Finished() ? "the last hit" : "lands");
+    }
+    if (was.continues != timer.now.continues) {
+        Log("goes on");
+    }
+}
+
+void Fights(uint64_t frame, const slugtimer::Look &look, const slugboss::Look &his, int mission, int missions,
+    double itsRate) {
+    if (state != kRun || kind != kBossRush || away) { // (away: GAME OVER ends the fight too)
+        return;
+    }
+    const slugtimer::Timer::Run was = timer.now;
+    rate = itsRate;
+    bosses = missions;
+    timer.Step(frame, look, his.fight, his.beaten, mission == (only ? only : missions));
+    if (was.state != timer.now.state) {
+        Log(Finished() ? "the last hit" : timer.now.state == slugtimer::Timer::kRuns ? "a fight" : "it stands");
+    }
+    if (was.continues != timer.now.continues) {
+        Log("goes on");
+    }
+}
+
+void Rules(const std::string &itsLevel, const std::string &itsLives) { level = itsLevel, lives = itsLives; }
+
+int Which() { return kind + only; }
+
+bool Timed() { return state != kOff && timed; }
+
+bool Rush() { return state != kOff && kind == kBossRush; }
+
+int Only() { return Rush() ? only : 0; }
+
+bool BossBar(bool wanted) { return wanted || (kBarOn && Rush()); }
+
+std::string Clock() { return state == kRun && timed && seen ? Time() : std::string(); }
+
+uint32_t ClockColor() { return Finished() ? 0xFF40D0FFu : 0xFFFFFFFFu; }
+
+const char *NotHere() {
+    static const char *const words[] = {"NOT IN SCORE ATTACK", "NOT IN A SPEEDRUN", "NOT IN A BOSS RUSH"};
+    return words[kind];
+}
+
+const char *NoCheats() {
+    static const char *const words[] = {
+        "CHEATS ARE OFF IN SCORE ATTACK", "CHEATS ARE OFF IN A SPEEDRUN", "CHEATS ARE OFF IN A BOSS RUSH"};
+    return words[kind];
+}
 
 void Used(bool rapidFire, bool vulcanFix) {
     if (state == kRun) {
@@ -272,13 +399,23 @@ std::string Said() {
     return s;
 }
 
-bool Asked() {
-    static const bool asked = [] {
+int AskedKind() {
+    static const int asked = [] {
         const char *start = getenv("SLUG_START"), *save = getenv("SLUG_LOAD");
-        return start && !strcmp(start, "attack") && !(save && *save);
+        if (!start || (save && *save)) {
+            return -1;
+        }
+        return !strcmp(start, "attack") ? kScoreRun
+            : !strcmp(start, "speedrun") ? kSpeedrun
+            : !strncmp(start, "bossrush", 8) ? kBossRush + atoi(start + 8)
+                                             : -1;
     }();
     return asked;
 }
+
+bool Asked() { return AskedKind() >= 0; }
+
+bool AskedTimed() { return AskedKind() > kScoreRun; }
 
 bool On() { return state != kOff; }
 
@@ -286,13 +423,21 @@ bool Playing() { return state == kRun; }
 
 bool Over() { return state == kBox; }
 
+void Second(bool start) {
+    static bool was;
+    if (start && !was && timed && state == kRun)
+        Say(kind == kBossRush ? "A BOSS RUSH IS FOR ONE PLAYER" : "A SPEEDRUN IS FOR ONE PLAYER");
+    was = start;
+}
+
 Hold Held() {
     const bool playing = state == kRun && seen;
-    return {playing || state == kBox, (playing && away > 0) || state == kBox, state == kBox};
+    return {playing || state == kBox, (playing && !timed) || state == kBox, (playing && away > 0) || state == kBox,
+        state == kBox};
 }
 
 std::string Readout() { // short: beside the game's own LEVEL and CREDIT, at the bottom
-    if (state != kRun) {
+    if (state != kRun || timed) {
         return {};
     }
     if (table.empty()) {
@@ -316,7 +461,9 @@ Answer Buttons(uint32_t now) {
     return pressed & kYes ? chosen ? kTitle : kAgain : kNothing;
 }
 
-int RestartToBegin() { return Dips() == "other" ? 78 : 0; }
+int RestartToBegin(int which) {
+    return which == kScoreRun ? Dips() == "other" ? 78 : 0 : Dips() != "run" ? 0 : 79 + which;
+}
 
 int RestartToTitle() { return Dips() == "run" ? 79 : 0; }
 
@@ -325,7 +472,8 @@ void Draw(port::Hud &hud) {
         return;
     }
     hud.Layer(
-        "attack" + std::to_string(chosen) + "," + std::to_string(score) + "," + std::to_string(place),
+        "attack" + std::to_string(chosen) + "," + std::to_string(score) + "," + std::to_string(place) +
+            (timed ? "," + Time() + "," + std::to_string(kind) + boss : ""),
         [](uint32_t *pixels, int width, int height, float) {
             using namespace recomp;
             using namespace recomp::menu_look;
@@ -352,13 +500,45 @@ void Draw(port::Hud &hud) {
             for (const Score &s : table)
                 w = std::min(static_cast<float>(width) - 24 * u,
                     std::max(w, std::ceil(2 * pad + number + widest + 12 * u + type.Width(how(s), look.small) + 1)));
-            const std::string result = !score ? Tr("No score this time.")
+            const bool rush = kind == kBossRush;
+            const std::string result = timed
+                ? Finished() ? Tr(only ? "You beat the boss!" : rush ? "You beat every boss!" : "You beat the game!")
+                    : !timer.now.frames ? Tr("The run ended before it began.")
+                                        : i18n::TrFormat("The run ended after {}.", {Time()})
+                : !score                     ? Tr("No score this time.")
                 : place == 1                  ? Tr("That's your new best score!")
                 : place                       ? "That's your " + Th(place) + " best score."
                         : "Not in your best " + std::to_string(slugtable::kKept) + ". You need more than " +
                     Number(table.back().points) + ".";
-            const float h = pad + 9 * unit + gap + 9 * big + gap + step + gap +
-                (rows ? static_cast<float>(rows + 1) * step + gap : 0) + buttonH + pad;
+            // A Speedrun or Boss Rush: how it was played, a line each
+            const auto way = [](const char *name) {
+                const char *k = getenv("SLUG_ATTACK_KIND");
+                return slugtable::Value(Score{0, "", "", k ? k : ""}, name);
+            };
+            const auto given = [](const std::string &own, const char *name) {
+                const char *e = getenv(name);
+                return !own.empty() ? own : std::string(e ? Tr(e) : "");
+            };
+            std::vector<std::pair<const char *, std::string>> facts;
+            if (timed) {
+                const std::string shape = way("shape");
+                facts = {{"Boss", boss},
+                    {"Bosses beaten",
+                             !rush || only || Finished() ? ""
+                                                 : i18n::TrFormat("{} of {}",
+                                                       {std::to_string(timer.now.bosses), std::to_string(bosses)})},
+                    {"Speed", way("machine").empty() ? "" : Tr(fast ? "Optimized" : "Arcade")},
+                    {"Difficulty", given(level, "SLUG_RUN_LEVEL")}, {"Lives", given(lives, "SLUG_RUN_LIVES")},
+                    {"View",
+                        shape == "4:3" ? shape
+                                       : shape + ", " + Tr(way("area") == "original" ? "Original" : "Full width")},
+                    {"Continues used", std::to_string(timer.now.continues)}};
+                facts.erase(std::remove_if(facts.begin(), facts.end(), [](const auto &f) { return f.second.empty(); }),
+                    facts.end());
+            }
+            const float listed = timed ? static_cast<float>(facts.size()) : rows ? static_cast<float>(rows + 1) : 0;
+            const float h =
+                pad + 9 * unit + gap + 9 * big + gap + step + gap + (listed ? listed * step + gap : 0) + buttonH + pad;
             const float x = std::round((width - w) / 2), y = std::round((height - h) / 2),
                         rim = std::max(1.0f, std::round(2 * u));
             canvas.Fill(0, 0, static_cast<float>(width), static_cast<float>(height), {0, 0, 0, 150});
@@ -374,12 +554,23 @@ void Draw(port::Hud &hud) {
                 Arcade(canvas, x + (w - slug_arcade_width(s.c_str()) * dots) / 2, at, dots, s);
             };
             float ty = y + pad;
-            arcade(ty, unit, "SCORE ATTACK");
+            arcade(ty, unit, rush ? "BOSS RUSH" : timed ? "SPEEDRUN" : "SCORE ATTACK");
             ty += 9 * unit + gap;
-            arcade(ty, big, Number(score));
+            arcade(ty, big, !timed ? Number(score) : Finished() ? Time() : "NOT FINISHED");
             ty += 9 * big + gap;
             middle(ty, result, look.textColor);
             ty += step + gap;
+            float cx = x + w / 2; // (further to the left where a long name needs the room: two bosses)
+            for (const auto &[name, value] : facts) {
+                cx = std::min(cx, x + w - pad - gap / 2 - type.Width(value, look.dot));
+            }
+            cx = std::round(cx);
+            for (const auto &[name, value] : facts) {
+                type.Draw(cx - gap / 2 - type.Width(Tr(name), look.dot), ty, look.dot, look.dim, Tr(name));
+                type.Draw(cx + gap / 2, ty, look.dot, look.textColor, value);
+                ty += step;
+            }
+            ty += facts.empty() ? 0 : gap;
             if (rows) {
                 middle(ty, Tr("Best scores"), look.dim);
                 ty += step;
@@ -429,5 +620,7 @@ void Draw(port::Hud &hud) {
 } // namespace slugattack
 
 extern "C" int slug_attack_on(void) { return slugattack::On(); }
+
+extern "C" const char *slug_attack_not_here(void) { return slugattack::NotHere(); }
 
 extern "C" void slug_attack_rapid(void) { slugattack::Used(true, false); }
